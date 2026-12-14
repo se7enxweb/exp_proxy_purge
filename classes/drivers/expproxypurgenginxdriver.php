@@ -30,7 +30,7 @@ class expProxyPurgeNginxDriver extends expProxyPurgeDriver
 
     public function canSendNow()
     {
-        return $this->mode() !== 'command' || PHP_SAPI === 'cli';
+        return $this->mode() !== 'command' || !expProxyPurge::isWebRequest();
     }
 
     public function requests( expProxyPurgeBatch $batch )

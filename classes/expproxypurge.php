@@ -43,6 +43,15 @@ class expProxyPurge
         return self::general( 'Enabled', 'disabled' ) === 'enabled';
     }
 
+    /**
+     * Whether this runs inside a web request. Not PHP_SAPI alone: a persistent worker (Exponential Velocity and
+     * similar application servers) answers web requests from the CLI SAPI, with REQUEST_METHOD set per request.
+     */
+    public static function isWebRequest()
+    {
+        return PHP_SAPI !== 'cli' || !empty( $_SERVER['REQUEST_METHOD'] );
+    }
+
     /** Absolute base URLs of the public site, without a trailing slash: the URLs of a change are built on them. */
     public static function siteUrls()
     {
@@ -335,7 +344,7 @@ class expProxyPurge
         if ( $batch === null || $batch->isEmpty() )
             return array();
         $threshold = (int)self::general( 'QueueThreshold', 50 );
-        if ( PHP_SAPI !== 'cli' && $threshold > 0 && $batch->count() > $threshold )
+        if ( self::isWebRequest() && $threshold > 0 && $batch->count() > $threshold )
         {
             self::enqueue( $batch, null );
             return array();
@@ -515,7 +524,7 @@ class expProxyPurge
             $requests[] = array( 'method' => $result['request']['method'], 'url' => $result['request']['url'],
                                  'status' => $result['status'], 'ok' => $result['ok'], 'error' => $result['error'] );
         array_unshift( $entries, array( 'time' => time(), 'driver' => $driver, 'type' => $type, 'summary' => $batch->summary(),
-            'requests' => count( $results ), 'ok' => $ok, 'ms' => $ms, 'sapi' => PHP_SAPI, 'detail' => $requests ) );
+            'requests' => count( $results ), 'ok' => $ok, 'ms' => $ms, 'sapi' => self::isWebRequest() ? 'web' : 'cli', 'detail' => $requests ) );
         $entries = array_slice( $entries, 0, max( 1, (int)self::general( 'StatusEntries', 30 ) ) );
         $tmp = self::statusFile() . '.' . getmypid() . '.tmp';
         if ( @file_put_contents( $tmp, json_encode( $entries, JSON_UNESCAPED_SLASHES ) ) !== false )
