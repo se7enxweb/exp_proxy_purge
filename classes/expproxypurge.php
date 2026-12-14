@@ -200,8 +200,9 @@ class expProxyPurge
     }
 
     /**
-     * A node's URL alias as the visitor sees it: the PathPrefix removed (null when the alias is outside
-     * it, so not reachable on the site), each segment URL-encoded, a leading slash.
+     * A node's URL alias as the visitor sees it: the PathPrefix removed; an alias outside the prefix (a
+     * PathPrefixExclude tree such as media or shared folders) is kept whole, as the site serves it. Each
+     * segment URL-encoded, a leading slash.
      */
     public static function publicPath( $alias, $prefix )
     {
@@ -213,8 +214,6 @@ class expProxyPurge
                 $alias = '';
             elseif ( strncasecmp( $alias, $prefix . '/', strlen( $prefix ) + 1 ) === 0 )
                 $alias = substr( $alias, strlen( $prefix ) + 1 );
-            else
-                return null;
         }
         if ( $alias === '' )
             return '/';

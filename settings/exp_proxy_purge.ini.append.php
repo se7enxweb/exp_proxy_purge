@@ -30,7 +30,7 @@ SiteUrls[]
 #SiteUrls[]=https://www.example.com
 
 # The siteaccess PathPrefix of the public site (site.ini [SiteAccessSettings] PathPrefix): removed from the
-# URL aliases. Nodes outside it get no URL purge.
+# URL aliases inside it. Aliases outside it (PathPrefixExclude trees) are used whole.
 PathPrefix=
 
 # The node shown at "/" (the root of the public site); 0 when the PathPrefix node is the root.

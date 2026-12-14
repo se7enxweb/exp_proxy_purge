@@ -94,7 +94,7 @@ eZINI::$data['httpcache.ini']['HttpCacheSettings']['TagHeader'] = 'xkey';
 // ── Public paths ──
 check( 'prefix removed', expProxyPurge::publicPath( 'home/news/a-b', 'home' ) === '/news/a-b' );
 check( 'prefix root', expProxyPurge::publicPath( 'home', 'home' ) === '/' );
-check( 'outside the prefix', expProxyPurge::publicPath( 'media/x', 'home' ) === null );
+check( 'outside the prefix kept whole', expProxyPurge::publicPath( 'media/x', 'home' ) === '/media/x' );
 check( 'no prefix, encoded', expProxyPurge::publicPath( 'a b/c', '' ) === '/a%20b/c' );
 check( 'site urls trimmed', expProxyPurge::siteUrls() === array( 'https://www.example.com' ) );
 
