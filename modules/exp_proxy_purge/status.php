@@ -29,9 +29,20 @@ foreach ( expProxyPurge::drivers() as $name => $driver )
 }
 
 $entries = array();
-foreach ( expProxyPurge::status() as $entry )
+// The ten newest sends, each with its first three requests (long command lines shortened): the full record is in
+// the log and in ./console ext:exp_proxy_purge:status --entries=30.
+foreach ( array_slice( expProxyPurge::status(), 0, 10 ) as $entry )
 {
     $entry['date'] = date( 'Y-m-d H:i:s', (int)$entry['time'] );
+    $detail = array();
+    foreach ( array_slice( isset( $entry['detail'] ) ? (array)$entry['detail'] : array(), 0, 3 ) as $request )
+    {
+        $url = (string)$request['url'];
+        $request['url'] = strlen( $url ) > 110 ? '...' . substr( $url, -107 ) : $url;
+        $detail[] = $request;
+    }
+    $entry['more'] = max( 0, (int)$entry['requests'] - count( $detail ) );
+    $entry['detail'] = $detail;
     $entries[] = $entry;
 }
 
@@ -43,7 +54,7 @@ $tpl->setVariable( 'site_urls', expProxyPurge::siteUrls() );
 $tpl->setVariable( 'drivers', $drivers );
 $tpl->setVariable( 'queue_count', count( expProxyPurge::queueFiles() ) );
 $tpl->setVariable( 'entries', $entries );
-$tpl->setVariable( 'log_lines', expProxyPurge::logTail( 25 ) );
+$tpl->setVariable( 'log_lines', expProxyPurge::logTail( 12 ) );
 
 $Result = array();
 $Result['content'] = $tpl->fetch( 'design:exp_proxy_purge/status.tpl' );

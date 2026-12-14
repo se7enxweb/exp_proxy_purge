@@ -74,7 +74,7 @@
             <td class="a4-nowrap">{$epp_entry.date|wash}<br /><span class="a4-meta">{$epp_entry.sapi|wash}, {$epp_entry.ms|wash} ms</span></td>
             <td>{$epp_entry.driver|wash} <span class="a4-meta">{$epp_entry.type|wash}</span></td>
             <td><code class="a4-code">{$epp_entry.summary|wash}</code>
-                <ul>{foreach $epp_entry.detail as $epp_req}<li><code class="a4-code">{$epp_req.method|wash} {$epp_req.url|wash}</code> {$epp_req.status|wash}</li>{/foreach}</ul></td>
+                <ul>{foreach $epp_entry.detail as $epp_req}<li><code class="a4-code">{$epp_req.method|wash} {$epp_req.url|wash}</code> {$epp_req.status|wash}</li>{/foreach}{if $epp_entry.more|gt( 0 )}<li class="a4-meta">{"and %count more"|i18n( "exp_proxy_purge", "", hash( "%count", $epp_entry.more ) )}</li>{/if}</ul></td>
             <td class="a4-num">{$epp_entry.requests|wash}</td>
             <td>{if eq( $epp_entry.ok, $epp_entry.requests )}<span class="a4-tag is-ok">{'OK'|i18n( 'exp_proxy_purge' )}</span>{else}<span class="a4-tag is-bad">{$epp_entry.ok|wash}/{$epp_entry.requests|wash}</span>{/if}</td>
         </tr>
