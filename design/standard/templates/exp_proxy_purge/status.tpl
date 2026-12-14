@@ -90,8 +90,7 @@
     <div class="a4-card-head"><h2 class="a4-h2" id="epp-log-title">{'Log'|i18n( 'exp_proxy_purge' )}</h2></div>
     <div class="a4-card-body">
     {if $log_lines|count}
-    <pre class="a4-pre">{foreach $log_lines as $epp_line}{$epp_line|wash}
-{/foreach}</pre>
+    <pre class="a4-pre">{foreach $log_lines as $epp_line}{$epp_line|wash}{delimiter}&#10;{/delimiter}{/foreach}</pre>
     {else}
     <p class="a4-empty">{'The log is empty.'|i18n( 'exp_proxy_purge' )}</p>
     {/if}
