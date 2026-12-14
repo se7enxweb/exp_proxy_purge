@@ -36,6 +36,10 @@ PathPrefix=
 # The node shown at "/" (the root of the public site); 0 when the PathPrefix node is the root.
 RootNodeID=0
 
+# Other URLs of each node purged too, newest first: the alias it had before a rename or move (the proxy
+# still holds the page under it), translations and custom aliases. 0 purges the current alias only.
+HistoryUrlsPerNode=5
+
 # Most nodes of one change whose URLs are purged (a change to a node with many relations names many).
 MaxNodeUrls=200
 

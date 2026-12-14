@@ -3,7 +3,8 @@
 ## 1.0.0
 
 - Added: purges for reverse proxies and CDNs on every content change, from the kernel's `content/cache` and
-  `content/cache/all` events, with the kernel's own purge tags and tag header and the URLs of the changed nodes.
+  `content/cache/all` events, with the kernel's own purge tags and tag header and the URLs of the changed nodes
+  (their current alias and, after a rename or move, the old one).
 - Added: drivers for Varnish (xkey PURGE, BAN, URL PURGE, several servers, auth header), nginx (cache purge module,
   refresh request, local command for a microcache), generic HTTP (method and URL template) and Cloudflare (URLs, tags
   and prefixes where the plan allows, token from a 0600 file).

@@ -189,6 +189,14 @@ class expProxyPurge
                 $path = '/';
             if ( $path !== null )
                 $paths[$path] = true;
+            // The URL the page had before this change (a renamed article gets a new alias; the proxy still holds
+            // the page under the old one), its translations and custom aliases: the newest HistoryUrlsPerNode.
+            foreach ( self::otherAliases( (int)$node->attribute( 'node_id' ) ) as $alias )
+            {
+                $other = self::publicPath( $alias, $prefix );
+                if ( $other !== null && $other !== '/' )
+                    $paths[$other] = true;
+            }
         }
         $urls = array();
         foreach ( $sites as $site )
@@ -197,6 +205,33 @@ class expProxyPurge
                 $urls[] = $site . ( $path === '/' ? '/' : $path );
         }
         return $urls;
+    }
+
+    /**
+     * Every other URL alias of a node, newest first: history entries (the alias before a rename or move),
+     * translations and custom aliases. At most [GeneralSettings] HistoryUrlsPerNode (0: none).
+     *
+     * @return string[] alias paths without a leading slash
+     */
+    public static function otherAliases( $nodeID )
+    {
+        $max = (int)self::general( 'HistoryUrlsPerNode', 5 );
+        if ( $max <= 0 || !class_exists( 'eZURLAliasML' ) )
+            return array();
+        $rows = eZURLAliasML::fetchByAction( 'eznode', (int)$nodeID, false, false, true );
+        if ( !is_array( $rows ) )
+            return array();
+        usort( $rows, function ( $a, $b ) { return (int)$b->attribute( 'id' ) - (int)$a->attribute( 'id' ); } );
+        $paths = array();
+        foreach ( $rows as $row )
+        {
+            $path = trim( (string)$row->getPath(), '/' );
+            if ( $path !== '' && !in_array( $path, $paths, true ) )
+                $paths[] = $path;
+            if ( count( $paths ) >= $max )
+                break;
+        }
+        return $paths;
     }
 
     /**

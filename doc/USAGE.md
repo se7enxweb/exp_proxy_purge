@@ -9,7 +9,8 @@
    - the tags the kernel's HTTP cache purges for the change (`ezpHttpCacheListener::purgeNodes()`): `l<node>`,
      `pl<node>`, `rl<node>` per node, `c<object>`, `r<object>` per object, and `dq`; or `ez-all` when
      `ChangePurges` (default: the kernel's `ContentChangePurges`) is `all`;
-   - the public URL of every node in the list (`url_alias` without `PathPrefix`, on each `SiteUrls[]` base).
+   - the public URL of every node in the list (`url_alias` without `PathPrefix`, on each `SiteUrls[]` base), and
+     its other aliases (`HistoryUrlsPerNode`): the URL it had before a rename or move, translations, custom aliases.
 3. Every batch of the request is merged (each tag and URL once) and sent when the request ends, through each driver
    of `Drivers[]`. A batch larger than `QueueThreshold`, a failed send (`QueueFailures`) and the `command` mode of
    the nginx driver go to the queue in `var/<site>/exp_proxy_purge/queue/`, which the cron part sends.
@@ -211,6 +212,8 @@ Types[fastly]=myFastlyPurgeDriver
 - Purge tags only match pages that carry them: the kernel adds the tag header only when its HTTP cache is enabled
   and `TagHeader` is set. Use URL purges otherwise.
 - `SiteUrls[]` and `PathPrefix` must describe the public site, or URL purges name URLs nobody visits.
+- A rename changes the URL alias when the URL pattern uses the title: the page is cached under the old URL. The
+  old alias is purged too (`HistoryUrlsPerNode`); keep it above 0.
 - A proxy keyed on more than the URL (the encoding, a device class, a time bucket) needs a purge per key variant;
   a purge that matches by URL prefix or by tag avoids that.
 - Browser caches cannot be purged: keep the public `max-age` short and let the proxy hold pages longer
