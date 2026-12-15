@@ -111,9 +111,8 @@ class expProxyPurgeCloudflareDriver extends expProxyPurgeDriver
         $problems = array();
         if ( !preg_match( '/^[0-9a-f]{32}$/i', (string)$this->setting( 'ZoneId' ) ) )
             $problems[] = 'ZoneId must be the 32-character zone ID (dashboard, Overview, API section)';
-        expProxyPurgeDriver::readSecretFile( $this->setting( 'TokenFile' ), $error );
-        if ( $error !== '' )
-            $problems[] = 'TokenFile: ' . $error;
+        $this->notes = array();
+        $this->secretCheck( 'TokenFile', $problems );
         if ( $this->enabled( 'TagPurge', false ) && strcasecmp( $this->tagHeader, 'Cache-Tag' ) !== 0 )
             $problems[] = 'TagPurge=enabled, but the pages do not send Cache-Tag: set httpcache.ini [HttpCacheSettings] TagHeader=Cache-Tag';
         return $problems;

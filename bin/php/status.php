@@ -29,6 +29,8 @@ foreach ( expProxyPurge::drivers() as $name => $driver )
 {
     $problems = $driver->check();
     $cli->output( 'Driver ' . $name . ' (' . $driver->type() . '): ' . ( $problems ? implode( '; ', $problems ) : 'ready' ) );
+    foreach ( $driver->notes() as $note )
+        $cli->output( '  info: ' . $note );
 }
 foreach ( array_slice( expProxyPurge::status(), 0, $options['entries'] ? (int)$options['entries'] : 10 ) as $entry )
 {

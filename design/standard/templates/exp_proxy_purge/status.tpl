@@ -83,6 +83,7 @@
     {foreach $epp_driver.problems as $epp_problem}<li class="a4-bad-text">{$epp_problem|wash}</li>{/foreach}
     </ul>
     {/if}
+    {if is_set( $epp_driver.notes )}{foreach $epp_driver.notes as $epp_note}<p class="a4-meta">{$epp_note|wash}</p>{/foreach}{/if}
     {if $epp_driver.sends_now|not}<p class="a4-meta">{'Runs from the cron part and the console only; web requests queue for it.'|i18n( 'exp_proxy_purge' )}</p>{/if}
     <dl class="a4-facts is-rows">
     {foreach $epp_driver.settings as $epp_key => $epp_value}

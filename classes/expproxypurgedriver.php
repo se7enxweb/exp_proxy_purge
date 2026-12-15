@@ -97,6 +97,52 @@ abstract class expProxyPurgeDriver
         return array();
     }
 
+    /** @var callable whether this process may read a file (is_readable; replaced by the tests, which run as root) */
+    public static $readable = 'is_readable';
+
+    /** @var string[] information lines of the last check() (not problems), for the status page */
+    protected $notes = array();
+
+    /** Information lines of the last check(): what is fine but worth knowing (not a problem). */
+    public function notes()
+    {
+        return $this->notes;
+    }
+
+    /**
+     * Checks a secret file of a setting and adds a problem, or an information line instead where the file is fine for
+     * the process that uses it: in queue mode (expProxyPurge::queuesWebSends()) the sends of a web request are queued
+     * and made by the queue runner (a cron part or timer, often as root), so a file that exists but that this process
+     * (the web server's user, showing the status page) may not read is expected. A missing file is always a problem.
+     *
+     * @param string $setting the setting naming the file (TokenFile, AuthHeaderValueFile)
+     * @param string[] $problems
+     * @param string $suffix added to a problem
+     */
+    protected function secretCheck( $setting, array &$problems, $suffix = '' )
+    {
+        $path = (string)$this->setting( $setting );
+        $readable = $path !== '' && call_user_func( self::$readable, $path );
+        if ( $readable )
+        {
+            self::readSecretFile( $path, $error );
+            if ( $error === '' )
+                return;
+        }
+        if ( $path !== '' && @file_exists( $path ) && !$readable && expProxyPurge::queuesWebSends( $this ) )
+        {
+            $this->notes[] = $setting . ': token read by the queue runner (' . $path . ' is not readable by this process; the sends of web requests are queued)';
+            return;
+        }
+        if ( !$readable )
+        {
+            self::readSecretFile( $path, $error );
+            if ( $error === '' )
+                $error = 'the file ' . $path . ' cannot be read by this process';
+        }
+        $problems[] = $setting . ': ' . $error . $suffix;
+    }
+
     /** The settings shown on the status page; secrets never (file paths only). */
     public function describe()
     {

@@ -24,6 +24,7 @@ foreach ( expProxyPurge::drivers() as $name => $driver )
         'class' => get_class( $driver ),
         'settings' => $driver->describe(),
         'problems' => $driver->check(),
+        'notes' => method_exists( $driver, 'notes' ) ? $driver->notes() : array(),
         'sends_now' => $driver->canSendNow(),
     );
 }

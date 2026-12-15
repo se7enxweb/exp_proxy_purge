@@ -256,9 +256,8 @@ class expProxyPurgeLitespeedDriver extends expProxyPurgeDriver
         }
         if ( !expProxyPurge::siteUrls() )
             $problems[] = 'exp_proxy_purge.ini [GeneralSettings] SiteUrls[] is empty: purges from cron parts and the console (and URL purges) have no host to go to';
-        self::readSecretFile( $this->setting( 'TokenFile' ), $error );
-        if ( $error !== '' )
-            $problems[] = 'TokenFile: ' . $error . ' (purges sent over HTTP are refused without it; a publish in a web request still purges by header)';
+        $this->notes = array();
+        $this->secretCheck( 'TokenFile', $problems, ' (purges sent over HTTP are refused without it; a publish in a web request still purges by header)' );
         return $problems;
     }
 

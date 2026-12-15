@@ -86,9 +86,9 @@ class expProxyPurgeHttpDriver extends expProxyPurgeDriver
             $problems[] = 'UrlTemplate must be an http(s) URL, e.g. https://purge.example.com/api?tags={tags}';
         if ( !in_array( strtolower( $this->setting( 'Each', 'batch' ) ), array( 'batch', 'tag', 'url' ), true ) )
             $problems[] = 'Each must be batch, tag or url';
-        $this->authHeader( $error );
-        if ( $error !== '' && trim( (string)$this->setting( 'AuthHeaderName' ) ) !== '' )
-            $problems[] = 'AuthHeaderValueFile: ' . $error;
+        $this->notes = array();
+        if ( trim( (string)$this->setting( 'AuthHeaderName' ) ) !== '' )
+            $this->secretCheck( 'AuthHeaderValueFile', $problems );
         return $problems;
     }
 }

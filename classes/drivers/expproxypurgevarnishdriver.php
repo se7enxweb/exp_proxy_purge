@@ -127,9 +127,9 @@ class expProxyPurgeVarnishDriver extends expProxyPurgeDriver
             $problems[] = 'TagMode must be xkey, ban or none';
         if ( strtolower( $this->setting( 'TagMode', 'xkey' ) ) !== 'none' && $this->tagHeader === '' )
             $problems[] = 'Tag purges need the pages to carry their tags: set httpcache.ini [HttpCacheSettings] TagHeader (xkey for the xkey vmod), or TagMode=none';
-        $this->authHeader( $error );
-        if ( $error !== '' && trim( (string)$this->setting( 'AuthHeaderName' ) ) !== '' )
-            $problems[] = 'AuthHeaderValueFile: ' . $error;
+        $this->notes = array();
+        if ( trim( (string)$this->setting( 'AuthHeaderName' ) ) !== '' )
+            $this->secretCheck( 'AuthHeaderValueFile', $problems );
         return $problems;
     }
 }
