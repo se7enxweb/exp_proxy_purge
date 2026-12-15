@@ -30,6 +30,46 @@
     </div>
 </section>
 
+{if $alerts|count}
+<section class="a4-card" aria-labelledby="epp-alerts-title">
+    <div class="a4-card-head"><h2 class="a4-h2" id="epp-alerts-title">{'Alert'|i18n( 'exp_proxy_purge' )}</h2></div>
+    <div class="a4-card-body">
+    <ul>{foreach $alerts as $epp_driver_name => $epp_count}<li class="a4-bad-text">{"Driver %driver: %count sends in a row failed. Publishing goes on; the purges wait in the queue and the cron part retries them."|i18n( 'exp_proxy_purge', '', hash( '%driver', $epp_driver_name, '%count', $epp_count ) )|wash}</li>{/foreach}</ul>
+    </div>
+</section>
+{/if}
+
+{if $litespeed}
+<section class="a4-card" aria-labelledby="epp-ls-title">
+    <div class="a4-card-head"><h2 class="a4-h2" id="epp-ls-title">{'LiteSpeed Cache'|i18n( 'exp_proxy_purge' )}</h2></div>
+    <div class="a4-card-body">
+    <dl class="a4-facts is-rows">
+        <dt>{'Cache headers of the kernel'|i18n( 'exp_proxy_purge' )}</dt>
+        <dd>{if $litespeed.killed}<span class="a4-tag is-bad">{'off: kill switch'|i18n( 'exp_proxy_purge' )}</span> <span class="a4-meta">{$litespeed.kill_reason|wash}</span>{else}<span class="a4-tag is-ok">{$litespeed.enabled|wash}</span>{/if}</dd>
+        <dt>{'Signed-in users'|i18n( 'exp_proxy_purge' )}</dt>
+        <dd><code class="a4-code">{$litespeed.signed_in|wash}</code> <span class="a4-meta">{'private %private s, public %public s'|i18n( 'exp_proxy_purge', '', hash( '%private', $litespeed.private_max_age, '%public', $litespeed.public_max_age ) )|wash}</span></dd>
+        <dt>{'Tag prefix'|i18n( 'exp_proxy_purge' )}</dt>
+        <dd><code class="a4-code">{$litespeed.tag_prefix|wash}</code></dd>
+        <dt>{'Cross-user check'|i18n( 'exp_proxy_purge' )}</dt>
+        <dd>{if $litespeed.check}{'runs with the cron part exp_proxy_purge; a failure switches the kill switch on'|i18n( 'exp_proxy_purge' )}{else}{'off ([LiteSpeedSettings] Check)'|i18n( 'exp_proxy_purge' )}{/if}</dd>
+    </dl>
+    <form method="post" action={'exp_proxy_purge/litespeed'|ezurl} class="a4-toolbar">
+        <input type="submit" class="a4-btn" name="PurgeAllButton" value="{'Purge everything'|i18n( 'exp_proxy_purge' )}" />
+        <label class="a4-sr-only" for="epp-ls-value">{'Tags or URLs, comma-separated'|i18n( 'exp_proxy_purge' )}</label>
+        <input type="text" id="epp-ls-value" name="LiteSpeedPurgeValue" placeholder="{'l2, c57 or https://www.example.com/news'|i18n( 'exp_proxy_purge' )}" />
+        <input type="submit" class="a4-btn" name="PurgeTagButton" value="{'Purge tags'|i18n( 'exp_proxy_purge' )}" />
+        <input type="submit" class="a4-btn" name="PurgeUrlButton" value="{'Purge URLs'|i18n( 'exp_proxy_purge' )}" />
+        {if $litespeed.killed}
+        <input type="submit" class="a4-btn" name="ReviveButton" value="{'Kill switch off'|i18n( 'exp_proxy_purge' )}" />
+        {else}
+        <input type="submit" class="a4-btn a4-btn-danger" name="KillButton" value="{'Kill switch: stop caching now'|i18n( 'exp_proxy_purge' )}" />
+        {/if}
+    </form>
+    <p class="a4-meta">{'The kill switch purges everything and makes every answer no-cache at once (all runtimes). To take LiteSpeed caching off a vhost for good in one step, write the disabled server configuration (./console ext:exp_proxy_purge:litespeed --config=ols --disable) and set httpcache.ini [LiteSpeedSettings] Enabled=disabled; see doc/LITESPEED.md.'|i18n( 'exp_proxy_purge' )}</p>
+    </div>
+</section>
+{/if}
+
 <section class="a4-card" aria-labelledby="epp-drivers-title">
     <div class="a4-card-head"><h2 class="a4-h2" id="epp-drivers-title">{'Drivers'|i18n( 'exp_proxy_purge' )}</h2></div>
     <div class="a4-card-body">

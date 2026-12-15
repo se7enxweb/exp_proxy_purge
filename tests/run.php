@@ -37,6 +37,7 @@ require $root . '/classes/expproxypurgebatch.php';
 require $root . '/classes/expproxypurgehttp.php';
 require $root . '/classes/expproxypurgedriver.php';
 require $root . '/classes/expproxypurge.php';
+require $root . '/classes/expproxypurgelitespeed.php';
 foreach ( glob( $root . '/classes/drivers/*.php' ) as $file )
     require $file;
 
@@ -257,6 +258,70 @@ expProxyPurge::reset();
 check( 'enqueue', expProxyPurge::enqueue( $one, 'v' ) && expProxyPurge::enqueue( $two, 'v' ) && count( expProxyPurge::queueFiles() ) === 2 );
 $counts = expProxyPurge::processQueue( true );
 check( 'queue dry run merges and keeps the files', $counts['entries'] === 2 && $counts['sent'] === 1 && count( expProxyPurge::queueFiles() ) === 2 );
+
+// ── LiteSpeed ──
+$lsTok = $tmp . '/ls.token';
+file_put_contents( $lsTok, "s3cret-ls\n" );
+chmod( $lsTok, 0600 );
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['SiteUrls'] = array( 'https://www.example.com', 'https://shop.example.com' );
+$ls = new expProxyPurgeLitespeedDriver( 'ls', array( 'Type' => 'litespeed', 'TagPrefix' => 'p_', 'TokenFile' => $lsTok,
+                                                       'Servers' => array( 'http://127.0.0.1:8088' ) ), 'X-LiteSpeed-Tag' );
+$lb = new expProxyPurgeBatch();
+$lb->addTags( array( 'l10', 'pl10' ) )->addUrl( 'https://www.example.com/news/a?x=1' )->addUrl( 'https://shop.example.com/cart' );
+check( 'litespeed: header lines, tags prefixed, one bare path per URL of the host', $ls->headerValues( $lb, 'www.example.com' ) === array( 'p_l10,p_pl10', '/news/a?x=1' ) );
+check( 'litespeed: no url= form (OpenLiteSpeed ignores it)', strpos( implode( '|', $ls->headerValues( $lb ) ), 'url=' ) === false );
+check( 'litespeed: all is the prefixed ez-all, never *', $ls->headerValues( expProxyPurgeBatch::fromArray( array( 'all' => true ) ) ) === array( 'p_ez-all' ) );
+$lsStale = new expProxyPurgeLitespeedDriver( 'ls', array( 'Type' => 'litespeed', 'TagPrefix' => 'none', 'Stale' => 'enabled' ) );
+check( 'litespeed: stale purges', $lsStale->headerValues( $lb, 'nowhere' ) === array( 'stale,l10,pl10' ) );
+$_SERVER['HTTP_HOST'] = 'www.example.com:443';
+check( 'litespeed: response headers for the request host', $ls->responseHeaders( $lb ) === array( 'X-LiteSpeed-Purge: p_l10,p_pl10', 'X-LiteSpeed-Purge: /news/a?x=1' ) );
+$rest = $ls->remainderAfterHeader( $lb );
+check( 'litespeed: the other host\'s URL is left for HTTP', $rest !== null && $rest->urls() === array( 'https://shop.example.com/cart' ) && !$rest->tags() );
+check( 'litespeed: admin on its own host sends everything over HTTP', $ls->remainderAfterHeader( $lb, 'admin.example.com' ) === $lb );
+$only = expProxyPurgeBatch::fromArray( array( 'tags' => array( 'l1' ) ) );
+check( 'litespeed: nothing left for a site host and tags only', $ls->remainderAfterHeader( $only, 'www.example.com' ) === null );
+$req = $ls->requests( $lb );
+check( 'litespeed: one endpoint POST per host through the server', count( $req ) === 2 && $req[0]['method'] === 'POST'
+    && $req[0]['url'] === 'http://127.0.0.1:8088/exp_proxy_purge/lspurge' && in_array( 'Host: www.example.com', $req[0]['headers'], true )
+    && in_array( 'Host: shop.example.com', $req[1]['headers'], true ) );
+check( 'litespeed: endpoint body per host', json_decode( $req[0]['body'], true ) === array( 'purge' => array( 'p_l10,p_pl10', '/news/a?x=1' ) )
+    && json_decode( $req[1]['body'], true ) === array( 'purge' => array( 'p_l10,p_pl10', '/cart' ) ) );
+check( 'litespeed: token sent, redacted in the log', in_array( 'X-Exp-Purge-Token: s3cret-ls', $req[0]['headers'], true )
+    && in_array( 'X-Exp-Purge-Token: ***', expProxyPurgeHttp::redact( $req[0] )['headers'], true ) );
+$lsPurge = new expProxyPurgeLitespeedDriver( 'ls', array( 'Type' => 'litespeed', 'TagPrefix' => 'none', 'UrlMethod' => 'PURGE', 'Servers' => array( 'http://127.0.0.1:8088' ) ) );
+$req = $lsPurge->requests( $lb );
+$methods = array_count_values( array_map( function ( $r ) { return $r['method']; }, $req ) );
+check( 'litespeed: UrlMethod=PURGE sends URLs as PURGE with their Host', $methods['PURGE'] === 2 && $methods['POST'] === 2
+    && $req[2]['url'] === 'http://127.0.0.1:8088/news/a?x=1' && in_array( 'Host: www.example.com', $req[2]['headers'], true ) );
+$ev = $ls->everythingRequests();
+check( 'litespeed: purge everything is * per host', count( $ev ) === 2 && json_decode( $ev[0]['body'], true ) === array( 'purge' => array( '*' ) ) );
+check( 'litespeed: check passes with a token file', !preg_grep( '/TokenFile/', $ls->check() ) );
+chmod( $lsTok, 0644 );
+check( 'litespeed: check refuses a token file others can read', (bool)preg_grep( '/TokenFile.*0644/', $ls->check() ) );
+check( 'litespeed: delivery default header, unknown falls back', $ls->delivery() === 'header'
+    && ( new expProxyPurgeLitespeedDriver( 'x', array( 'Delivery' => 'nonsense' ) ) )->delivery() === 'header' );
+// CDN drivers come after the origin cache
+eZINI::$data['exp_proxy_purge.ini']['DriverSettings']['Types']['litespeed'] = 'expProxyPurgeLitespeedDriver';
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['Drivers'] = array( 'cdn', 'ls' );
+eZINI::$data['exp_proxy_purge.ini']['Driver_cdn'] = array( 'Type' => 'cloudflare', 'ZoneId' => 'z' );
+eZINI::$data['exp_proxy_purge.ini']['Driver_ls'] = array( 'Type' => 'litespeed', 'TagPrefix' => 'none' );
+check( 'drivers: LiteSpeed is purged before the CDN in front', array_keys( expProxyPurge::drivers() ) === array( 'ls', 'cdn' ) );
+// server configuration
+$ols = expProxyPurgeLiteSpeed::serverConfig( 'ols', array( 'purgeFrom' => array( '127.0.0.1', '10.0.0.5' ) ) );
+check( 'config ols: header-driven cache, tracking parameters out of the key, headers unset, trusted purge',
+    strpos( $ols, 'enableCache             0' ) !== false && strpos( $ols, 'CacheKeyModify          -qs:utm*' ) !== false
+    && strpos( $ols, 'unset X-LiteSpeed-Tag' ) !== false && strpos( $ols, '127.0.0.1T, 10.0.0.5T' ) !== false );
+check( 'config ols --disable turns lookups off', strpos( expProxyPurgeLiteSpeed::serverConfig( 'ols', array( 'disable' => true ) ), 'checkPublicCache        0' ) !== false );
+check( 'config htaccess is the discouraged fallback without cache-control rules',
+    strpos( expProxyPurgeLiteSpeed::serverConfig( 'htaccess' ), 'Discouraged' ) !== false && strpos( expProxyPurgeLiteSpeed::serverConfig( 'htaccess' ), "\n  RewriteRule" ) === false );
+check( 'config lsws', strpos( expProxyPurgeLiteSpeed::serverConfig( 'lsws' ), 'CacheLookup on' ) !== false );
+// cross-user check (no kernel here: act=false)
+$pages = array( 'https://www.example.com/' => array( 200, array( 'x-litespeed-cache' => 'hit' ), '<a href="/user/logout">Sign out</a>' ) );
+$r = expProxyPurgeLiteSpeed::check( function ( $u ) use ( $pages ) { return isset( $pages[$u] ) ? $pages[$u] : array( 200, array(), 'ok' ); }, false );
+check( 'cross-user check finds a signed-in page served to an anonymous visitor', !$r['ok'] && $r['checked'] === 4 && count( $r['problems'] ) === 1 );
+$r = expProxyPurgeLiteSpeed::check( function ( $u ) { return array( 200, array( 'x-litespeed-tag' => 'p_l2' ), 'anonymous page' ); }, false );
+check( 'cross-user check passes and reports a leaked tag header', $r['ok'] && count( $r['leaks'] ) === 2 );
+@unlink( $lsTok );
 
 // clean up
 foreach ( array_merge( glob( $tmp . '/exp_proxy_purge/queue/*' ), array( $secret ) ) as $file )

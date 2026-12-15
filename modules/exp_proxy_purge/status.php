@@ -55,6 +55,8 @@ $tpl->setVariable( 'drivers', $drivers );
 $tpl->setVariable( 'queue_count', count( expProxyPurge::queueFiles() ) );
 $tpl->setVariable( 'entries', $entries );
 $tpl->setVariable( 'log_lines', expProxyPurge::logTail( 12 ) );
+$tpl->setVariable( 'alerts', expProxyPurge::alerts() );
+$tpl->setVariable( 'litespeed', expProxyPurgeLiteSpeed::drivers() ? expProxyPurgeLiteSpeed::state() : false );
 
 $Result = array();
 $Result['content'] = $tpl->fetch( 'design:exp_proxy_purge/status.tpl' );

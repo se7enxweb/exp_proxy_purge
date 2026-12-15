@@ -6,4 +6,8 @@
 Listeners[]=content/cache@expProxyPurge::onContentCache
 Listeners[]=content/cache/all@expProxyPurge::onCacheAll
 
+# LiteSpeed's purge endpoint answers callers that are not signed in; it checks its token and address itself.
+[RoleSettings]
+PolicyOmitList[]=exp_proxy_purge/lspurge
+
 */ ?>

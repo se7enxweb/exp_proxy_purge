@@ -59,6 +59,10 @@ LogFile=exp_proxy_purge.log
 # Sends kept for the status page (exp_proxy_purge/status).
 StatusEntries=30
 
+# Failed sends in a row of one driver after which the log gets an ALERT line and the status page a warning. Publishing
+# never waits for a purge: failed purges are queued and retried by the cron part. 0: no alert.
+AlertAfterFailures=5
+
 [HttpSettings]
 # Seconds to connect and seconds for the whole request.
 ConnectTimeout=2
@@ -76,6 +80,7 @@ Types[varnish]=expProxyPurgeVarnishDriver
 Types[nginx]=expProxyPurgeNginxDriver
 Types[http]=expProxyPurgeHttpDriver
 Types[cloudflare]=expProxyPurgeCloudflareDriver
+Types[litespeed]=expProxyPurgeLitespeedDriver
 
 # Examples. Copy a group to your override, rename it, and add its name to Drivers[].
 
@@ -117,6 +122,29 @@ Types[cloudflare]=expProxyPurgeCloudflareDriver
 #AllCommand=
 #CommandTimeout=20
 
+#[Driver_litespeed]
+#Type=litespeed
+## header (default): the publish's own response carries X-LiteSpeed-Purge; cron parts, the console and anything the
+##                   header cannot reach (another host) go over HTTP to the purge endpoint, automatically
+## both: header and HTTP always;  http: HTTP only
+#Delivery=header
+## The LiteSpeed listener the HTTP purges go through (with the Host of each SiteUrls[] entry). Empty: the site URLs.
+#Servers[]
+#Servers[]=http://127.0.0.1:80
+## The purge endpoint on the site (the module view exp_proxy_purge/lspurge, with the siteaccess prefix if any)
+#PurgePath=/exp_proxy_purge/lspurge
+## A file of mode 0600 holding a random token; the endpoint refuses a purge without it. Never the token itself.
+#TokenFile=/etc/exponential/litespeed-purge.token
+## endpoint (URLs through the endpoint, as the header) or PURGE (the PURGE method; the server's access control must
+## trust the sender: accessControl allow ..., 127.0.0.1T)
+#UrlMethod=endpoint
+## Purge URLs too (enabled) or tags only (disabled)
+#UrlPurges=enabled
+## stale purges: the next visitor gets the old copy once while the page is rendered again (Varnish's grace)
+#Stale=disabled
+## The tag prefix: inherit (the kernel's httpcache.ini [LiteSpeedSettings] TagPrefix), none, or a value
+#TagPrefix=inherit
+
 #[Driver_cdn]
 #Type=cloudflare
 #ZoneId=
@@ -144,5 +172,21 @@ Types[cloudflare]=expProxyPurgeCloudflareDriver
 #Headers[]=X-Site: www
 #AuthHeaderName=Authorization
 #AuthHeaderValueFile=/etc/exponential/purge-hook.secret
+
+[LiteSpeedSettings]
+# Addresses the purge endpoint (exp_proxy_purge/lspurge) answers; every other caller gets 403. The token is checked
+# too. Behind a proxy that hides the caller (PHP-FPM or Velocity behind LiteSpeed) every caller looks local: the
+# token is then the guard.
+PurgeAllowedAddresses[]
+PurgeAllowedAddresses[]=127.0.0.1
+PurgeAllowedAddresses[]=::1
+
+# The cross-user check of the cron part: each CheckUrls[] page (default: each SiteUrls[] front page) is asked twice
+# without any cookie; when a CheckMarkers[] text (found only on a signed-in visitor's page) is in it, the kill switch
+# goes on. enabled or disabled.
+Check=enabled
+CheckUrls[]
+CheckMarkers[]
+CheckMarkers[]=/user/logout
 
 */ ?>

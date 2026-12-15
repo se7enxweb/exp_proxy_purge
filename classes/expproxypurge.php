@@ -24,6 +24,8 @@ class expProxyPurge
     private static $flushRegistered = false;
     /** @var bool listeners attached by registerListeners() (scripts) */
     private static $listenersAttached = false;
+    /** @var array driver name => true: the whole batch so far went out in this response's headers (LiteSpeed) */
+    private static $headerDelivered = array();
 
     // ── Settings ─────────────────────────────────────────────────────────
 
@@ -134,7 +136,18 @@ class expProxyPurge
             }
             $drivers[$name] = new $class( $name, $settings, $tagHeader );
         }
-        return $drivers;
+        // The cache next to the site is purged before a CDN in front of it: purged first, a CDN would fetch the
+        // old page again from the origin's cache and keep it for another lifetime.
+        $origin = array();
+        $cdn = array();
+        foreach ( $drivers as $name => $driver )
+        {
+            if ( in_array( strtolower( $driver->type() ), array( 'cloudflare' ), true ) )
+                $cdn[$name] = $driver;
+            else
+                $origin[$name] = $driver;
+        }
+        return $origin + $cdn;
     }
 
     // ── What a change purges ─────────────────────────────────────────────
@@ -316,6 +329,7 @@ class expProxyPurge
         if ( self::$batch === null )
             self::$batch = new expProxyPurgeBatch();
         self::$batch->merge( $batch );
+        self::deliverHeaders();
         if ( !self::$flushRegistered )
         {
             self::$flushRegistered = true;
@@ -323,6 +337,44 @@ class expProxyPurge
                 eZExecution::addCleanupHandler( array( __CLASS__, 'flush' ) );
             register_shutdown_function( array( __CLASS__, 'flush' ) );
         }
+    }
+
+    /**
+     * Drivers that purge with a header of the response in flight (LiteSpeed's X-LiteSpeed-Purge) get this request's
+     * whole batch so far, again after every change, as long as the headers have not gone out. Each line replaces the
+     * one set before, so the response carries the batch once. A driver whose headers could not be set (output had
+     * started) is sent over HTTP at the end of the request instead (flush()).
+     */
+    public static function deliverHeaders()
+    {
+        if ( !self::isWebRequest() || self::$batch === null || self::$batch->isEmpty() )
+            return;
+        foreach ( self::drivers() as $name => $driver )
+        {
+            if ( !method_exists( $driver, 'responseHeaders' ) )
+                continue;
+            $lines = $driver->responseHeaders( self::$batch );
+            if ( !$lines )
+                continue;
+            if ( headers_sent() )
+            {
+                unset( self::$headerDelivered[$name] );
+                continue;
+            }
+            $replace = true;
+            foreach ( $lines as $line )
+            {
+                header( $line, $replace );
+                $replace = false;
+            }
+            self::$headerDelivered[$name] = true;
+        }
+    }
+
+    /** The names of the drivers whose whole batch went out in this response's headers. */
+    public static function headerDelivered()
+    {
+        return array_keys( array_filter( self::$headerDelivered ) );
     }
 
     /** This request's batch so far (a copy), for the status page and the tests. */
@@ -339,17 +391,47 @@ class expProxyPurge
     public static function flush()
     {
         $batch = self::$batch;
+        $delivered = self::headerDelivered();
         self::$batch = null;
         self::$flushRegistered = false;
+        self::$headerDelivered = array();
         if ( $batch === null || $batch->isEmpty() )
             return array();
+        // The drivers that purged with this response's headers are done, unless they also send over HTTP (both)
+        $names = null;
+        if ( $delivered )
+        {
+            $drivers = self::drivers();
+            $names = array();
+            foreach ( $drivers as $name => $driver )
+            {
+                if ( in_array( $name, $delivered, true ) )
+                {
+                    self::log( 'HEADER ' . $name . ': ' . $batch->summary() );
+                    self::recordStatus( $name, $driver->type(), $batch, array( array( 'ok' => true, 'status' => 0, 'attempts' => 1, 'error' => '',
+                        'dry_run' => false, 'request' => array( 'method' => 'HEADER', 'url' => 'X-LiteSpeed-Purge with the response', 'headers' => array(), 'body' => null ) ) ), 0 );
+                    // what the header could not carry (other hosts, Delivery=both) goes over HTTP now
+                    $rest = method_exists( $driver, 'remainderAfterHeader' ) ? $driver->remainderAfterHeader( $batch ) : null;
+                    if ( $rest !== null )
+                        self::dispatch( $rest, false, array( $name ) );
+                    continue;
+                }
+                $names[] = $name;
+            }
+            if ( !$names )
+                return array();
+        }
         $threshold = (int)self::general( 'QueueThreshold', 50 );
         if ( self::isWebRequest() && $threshold > 0 && $batch->count() > $threshold )
         {
-            self::enqueue( $batch, null );
+            if ( $names === null )
+                self::enqueue( $batch, null );
+            else
+                foreach ( $names as $name )
+                    self::enqueue( $batch, $name );
             return array();
         }
-        return self::dispatch( $batch );
+        return self::dispatch( $batch, false, $names );
     }
 
     /**
@@ -526,9 +608,52 @@ class expProxyPurge
         array_unshift( $entries, array( 'time' => time(), 'driver' => $driver, 'type' => $type, 'summary' => $batch->summary(),
             'requests' => count( $results ), 'ok' => $ok, 'ms' => $ms, 'sapi' => self::isWebRequest() ? 'web' : 'cli', 'detail' => $requests ) );
         $entries = array_slice( $entries, 0, max( 1, (int)self::general( 'StatusEntries', 30 ) ) );
+        self::countFailures( $driver, $ok < count( $results ) );
         $tmp = self::statusFile() . '.' . getmypid() . '.tmp';
         if ( @file_put_contents( $tmp, json_encode( $entries, JSON_UNESCAPED_SLASHES ) ) !== false )
             @rename( $tmp, self::statusFile() );
+    }
+
+    private static function failuresFile()
+    {
+        return self::storageDir() . '/failures.json';
+    }
+
+    /**
+     * Counts the failed sends of each driver in a row (a send that worked sets it back to 0). At AlertAfterFailures
+     * (default 5) the log gets an ALERT line and the status page a warning; publishing goes on, the failed purges
+     * wait in the queue.
+     */
+    private static function countFailures( $driver, $failed )
+    {
+        $counts = self::failures();
+        $counts[$driver] = $failed ? ( isset( $counts[$driver] ) ? (int)$counts[$driver] : 0 ) + 1 : 0;
+        $limit = (int)self::general( 'AlertAfterFailures', 5 );
+        if ( $failed && $limit > 0 && $counts[$driver] === $limit )
+        {
+            self::log( 'ALERT ' . $driver . ': ' . $limit . ' sends in a row failed; purges are queued and retried by the cron part' );
+            if ( class_exists( 'eZDebug' ) )
+                eZDebug::writeError( 'exp_proxy_purge: ' . $limit . ' sends in a row to driver ' . $driver . ' failed', __METHOD__ );
+        }
+        $tmp = self::failuresFile() . '.' . getmypid() . '.tmp';
+        if ( @file_put_contents( $tmp, json_encode( $counts ) ) !== false )
+            @rename( $tmp, self::failuresFile() );
+    }
+
+    /** Failed sends in a row, by driver. */
+    public static function failures()
+    {
+        $data = is_file( self::failuresFile() ) ? json_decode( (string)@file_get_contents( self::failuresFile() ), true ) : null;
+        return is_array( $data ) ? $data : array();
+    }
+
+    /** The drivers whose failures in a row reached AlertAfterFailures, with their counts. */
+    public static function alerts()
+    {
+        $limit = (int)self::general( 'AlertAfterFailures', 5 );
+        if ( $limit <= 0 )
+            return array();
+        return array_filter( self::failures(), function ( $n ) use ( $limit ) { return (int)$n >= $limit; } );
     }
 
     /** The last sends, newest first. */
@@ -555,5 +680,6 @@ class expProxyPurge
     {
         self::$batch = null;
         self::$flushRegistered = false;
+        self::$headerDelivered = array();
     }
 }
