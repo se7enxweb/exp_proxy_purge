@@ -1,7 +1,7 @@
 # Exponential Proxy Purge
 
 When an editor publishes, moves, hides or removes content, the pages that show it change. Exponential clears its
-own caches at once, but a reverse proxy (Varnish, nginx) or a CDN (Cloudflare) in front of the site keeps serving
+own caches at once, but a reverse proxy (Varnish, LiteSpeed, nginx) or a CDN (Cloudflare) in front of the site keeps serving
 the copy it stored until that copy expires. Visitors see the old article, an old menu or a removed page for minutes,
 and with a "serve stale while refreshing" policy sometimes a page two publishes old.
 

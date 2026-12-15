@@ -205,6 +205,25 @@ PurgeEverything=disabled
 - At most 30 items go in one API call.
 - Try it with `./console ext:exp_proxy_purge:test --driver=cdn --dry-run` first: it shows the calls, token hidden.
 
+## LiteSpeed
+
+```ini
+[Driver_litespeed]
+Type=litespeed
+Delivery=header
+Servers[]
+Servers[]=http://127.0.0.1:80
+TokenFile=/etc/exponential/litespeed-purge.token
+```
+
+- A publish in a web request puts `X-LiteSpeed-Purge` on its own answer (the tags with the installation's prefix,
+  one bare path per URL of that answer's host); LiteSpeed applies it and removes it. Cron parts, the console, imports
+  and URLs of other hosts go over HTTP to the purge endpoint `exp_proxy_purge/lspurge` through `Servers[]`, with the
+  token of `TokenFile` (0600).
+- The kernel must send the matching headers: `httpcache.ini [LiteSpeedSettings] Enabled=auto` (LSAPI) or `enabled`
+  (PHP-FPM or Velocity behind LiteSpeed), and `[HttpCacheSettings] TagHeader=X-LiteSpeed-Tag`.
+- Kill switch, cross-user check, status page buttons and the server configuration: [LITESPEED.md](LITESPEED.md).
+
 ## Console
 
 | Command | What it does |
@@ -215,6 +234,7 @@ PurgeEverything=disabled
 | `ext:exp_proxy_purge:test [--driver=name] [--dry-run]` | settings check and a harmless probe per driver |
 | `ext:exp_proxy_purge:status` | settings, driver checks, queue, last sends |
 | `ext:exp_proxy_purge:queue [--dry-run]` | send the queue now (what the cron part does) |
+| `ext:exp_proxy_purge:litespeed [--kill=... --revive --check --purge-all --config=ols\|lsws\|htaccess]` | LiteSpeed: state, kill switch, cross-user check, purge everything, server configuration ([LITESPEED.md](LITESPEED.md)) |
 
 ## A driver of your own
 

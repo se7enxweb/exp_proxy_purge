@@ -60,6 +60,12 @@ editor /etc/exponential/cloudflare-purge.token
 
 A file readable by anyone else is refused (the status page and `test` say why).
 
+## LiteSpeed
+
+On OpenLiteSpeed or LiteSpeed Enterprise, add a `[Driver_litespeed]`, create its token file (0600), print the server
+configuration with `./console ext:exp_proxy_purge:litespeed --config=ols` (or `lsws`) and put it in the virtual host,
+and set the kernel's `httpcache.ini [LiteSpeedSettings] Enabled=auto`. Step by step: [LITESPEED.md](LITESPEED.md).
+
 ## Removing
 
 Remove the `ActiveExtensions[]` line, your `exp_proxy_purge.ini.append.php` override and the folder
