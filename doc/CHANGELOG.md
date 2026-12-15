@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.1
+
+- Fixed: the Varnish driver's `TagMode=ban` sent a ban expression with spaces in it (`(^|[ ,])…([ ,]|$)`).
+  Varnish ends a ban argument at the first space, quoting does not help, so every tag ban failed with "Regex compile
+  error" (seen on Varnish 7.7). The separators are now written `[[:space:],]`, which matches the same tags separated
+  by spaces or commas, and the expression holds no space. Verified against Varnish 7.7: the 1.0.0 expression is
+  refused, the 1.0.1 expression bans exactly the objects carrying the tag.
+- Updated: the VCL example in `doc/USAGE.md` refuses ban headers with a space, reports ban errors with
+  `std.ban_error()`, and points to the complete reference VCL Exponential ships in `share/varnish/default.vcl`.
+- Added: regression tests: the generated ban headers hold no space, and the tag expression matches tags separated by
+  a space, a comma, a comma and a space, or a tab, as whole words only.
+
 ## 1.0.0
 
 - Added: purges for reverse proxies and CDNs on every content change, from the kernel's `content/cache` and
