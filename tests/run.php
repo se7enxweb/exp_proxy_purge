@@ -32,6 +32,33 @@ class eZSys
     public static function varDirectory() { return self::$var; }
 }
 
+class eZContentObjectTreeNode
+{
+    public static $nodes = array();
+    private $a;
+    public function __construct( array $a ) { $this->a = $a; }
+    public function attribute( $n ) { return $this->a[$n]; }
+    public static function fetch( $ids, $asObject = true, $unused = true )
+    {
+        $out = array();
+        foreach ( (array)$ids as $id )
+            if ( isset( self::$nodes[$id] ) ) $out[] = new self( self::$nodes[$id] );
+        return $out;
+    }
+}
+class eZURLAliasMLRow
+{
+    private $id; private $path;
+    public function __construct( $id, $path ) { $this->id = $id; $this->path = $path; }
+    public function attribute( $n ) { return $this->id; }
+    public function getPath() { return $this->path; }
+}
+class eZURLAliasML
+{
+    public static $rows = array();
+    public static function fetchByAction( $action, $id ) { return isset( self::$rows[$id] ) ? self::$rows[$id] : array(); }
+}
+
 $root = dirname( __DIR__ );
 require $root . '/classes/expproxypurgebatch.php';
 require $root . '/classes/expproxypurgehttp.php';
@@ -322,6 +349,61 @@ check( 'cross-user check finds a signed-in page served to an anonymous visitor',
 $r = expProxyPurgeLiteSpeed::check( function ( $u ) { return array( 200, array( 'x-litespeed-tag' => 'p_l2' ), 'anonymous page' ); }, false );
 check( 'cross-user check passes and reports a leaked tag header', $r['ok'] && count( $r['leaks'] ) === 2 );
 @unlink( $lsTok );
+
+// ── A removed or trashed page purges its own URLs (content/location/remove, before its aliases go) ──
+expProxyPurge::reset();
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['Drivers'] = array( 'v' );
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['SiteUrls'] = array( 'https://www.example.com' );
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['PathPrefix'] = 'home';
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['ChangePurges'] = 'tags';
+eZContentObjectTreeNode::$nodes[321] = array( 'node_id' => 321, 'url_alias' => 'home/news/old-article' );
+eZURLAliasML::$rows[321] = array( new eZURLAliasMLRow( 9, 'home/news/old-article' ), new eZURLAliasMLRow( 12, 'home/news/renamed-before' ), new eZURLAliasMLRow( 15, 'home/nachrichten/alter-artikel' ) );
+expProxyPurge::onLocationRemove( 321, 654 );
+$p = expProxyPurge::pending();
+check( 'removal purges the page\'s own URL', in_array( 'https://www.example.com/news/old-article', $p->urls(), true ) );
+check( 'removal purges its other aliases (history, translation)', in_array( 'https://www.example.com/news/renamed-before', $p->urls(), true )
+    && in_array( 'https://www.example.com/nachrichten/alter-artikel', $p->urls(), true ) );
+check( 'removal purges the location and object tags', in_array( 'l321', $p->tags(), true ) && in_array( 'c654', $p->tags(), true ) && in_array( 'pl321', $p->tags(), true ) );
+expProxyPurge::reset();
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['ChangePurges'] = 'all';
+expProxyPurge::onLocationRemove( 321, 654 );
+$p = expProxyPurge::pending();
+check( 'removal with ChangePurges=all: everything and still the URLs (a URL-only CDN)', $p->isAll() && in_array( 'https://www.example.com/news/old-article', $p->urls(), true ) );
+expProxyPurge::reset();
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['Enabled'] = 'disabled';
+expProxyPurge::onLocationRemove( 321, 654 );
+check( 'removal while disabled collects nothing', expProxyPurge::pending()->isEmpty() );
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['Enabled'] = 'enabled';
+expProxyPurge::reset();
+
+// ── A token file the web user cannot read, in queue mode: information, not a warning ──
+$qTok = $tmp . '/queue.token';
+file_put_contents( $qTok, "q\n" );
+chmod( $qTok, 0600 );
+expProxyPurgeDriver::$readable = function ( $path ) { return false; };
+$cf = new expProxyPurgeCloudflareDriver( 'cf', array( 'Type' => 'cloudflare', 'ZoneId' => str_repeat( 'a', 32 ), 'TokenFile' => $qTok ) );
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['QueueThreshold'] = 1;
+$problems = $cf->check();
+check( 'queue mode: an existing token file the web user cannot read is an information line', !$problems && count( $cf->notes() ) === 1
+    && strpos( $cf->notes()[0], 'token read by the queue runner' ) !== false );
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['QueueThreshold'] = 50;
+$problems = $cf->check();
+check( 'not in queue mode: the same file is a warning', count( $problems ) === 1 && !$cf->notes() );
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['QueueThreshold'] = 1;
+$cfMissing = new expProxyPurgeCloudflareDriver( 'cf', array( 'Type' => 'cloudflare', 'ZoneId' => str_repeat( 'a', 32 ), 'TokenFile' => $tmp . '/missing.token' ) );
+check( 'queue mode: a missing token file is still a warning', count( $cfMissing->check() ) === 1 && !$cfMissing->notes() );
+$cmd = new expProxyPurgeNginxDriver( 'n', array( 'Type' => 'nginx', 'Mode' => 'command', 'Command' => '/bin/true' ) );
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['QueueThreshold'] = 50;
+$_SERVER['REQUEST_METHOD'] = 'GET'; // the status page is a web request
+check( 'a command driver is in queue mode', expProxyPurge::queuesWebSends( $cmd ) && !expProxyPurge::queuesWebSends( $cf ) );
+unset( $_SERVER['REQUEST_METHOD'] );
+$vq = new expProxyPurgeVarnishDriver( 'vq', array( 'Type' => 'varnish', 'Servers' => array( 'http://127.0.0.1:6081' ), 'AuthHeaderName' => 'X-Purge-Token', 'AuthHeaderValueFile' => $qTok ), 'xkey' );
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['QueueThreshold'] = 1;
+check( 'varnish auth file in queue mode: information line', !$vq->check() && count( $vq->notes() ) === 1 );
+expProxyPurgeDriver::$readable = 'is_readable';
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['QueueThreshold'] = 50;
+check( 'readable token file: no note, no problem', !$cf->check() && !$cf->notes() );
+@unlink( $qTok );
 
 // clean up
 foreach ( array_merge( glob( $tmp . '/exp_proxy_purge/queue/*' ), array( $secret ) ) as $file )

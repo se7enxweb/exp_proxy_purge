@@ -295,6 +295,37 @@ class expProxyPurge
         self::add( $batch );
     }
 
+    /**
+     * content/location/remove (Exponential 6.0.15): a location is about to be removed or moved to the trash, with
+     * its URL aliases. Its own URLs (the current alias, history entries, translations and custom aliases) are only
+     * known now: by the time content/cache is announced they are gone, so a CDN purging by URL kept serving the removed
+     * page. Collected here with the location's and object's tags, sent with the rest of the request's batch.
+     */
+    public static function onLocationRemove( $nodeID = 0, $objectID = 0 )
+    {
+        if ( !self::isEnabled() || (int)$nodeID <= 0 )
+            return;
+        $batch = new expProxyPurgeBatch();
+        $batch->addTags( self::tagsForChange( array( (int)$nodeID ), (int)$objectID > 0 ? array( (int)$objectID ) : array(), 'tags' ) );
+        if ( self::changePurges() === 'all' )
+            $batch->setAll( true )->addTag( 'ez-all' );
+        foreach ( self::urlsForNodes( array( (int)$nodeID ) ) as $url )
+            $batch->addUrl( $url );
+        self::add( $batch );
+    }
+
+    /**
+     * Whether the sends of a web request for this driver are queued for the queue runner (the cron part or a timer)
+     * rather than made by the web process: a driver that may not send in a web request (a local command), or
+     * QueueThreshold=1, which queues every batch of a change.
+     */
+    public static function queuesWebSends( expProxyPurgeDriver $driver )
+    {
+        if ( !$driver->canSendNow() )
+            return true;
+        return (int)self::general( 'QueueThreshold', 50 ) === 1;
+    }
+
     /** content/cache/all: every page may have changed. */
     public static function onCacheAll()
     {
@@ -316,6 +347,7 @@ class expProxyPurge
         $events = ezpEvent::getInstance();
         $events->attach( 'content/cache', 'expProxyPurge::onContentCache' );
         $events->attach( 'content/cache/all', 'expProxyPurge::onCacheAll' );
+        $events->attach( 'content/location/remove', 'expProxyPurge::onLocationRemove' );
         self::$listenersAttached = true;
     }
 
