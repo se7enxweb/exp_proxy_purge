@@ -12,8 +12,9 @@
  *   xkey - one TagMethod (PURGE) request per TagsPerRequest tags, the tags space-separated in the
  *          TagRequestHeader (xkey-purge); the xkey vmod drops every object carrying one of them
  *   ban  - one BanMethod (BAN) request with BanHeader (X-Ban-Tags) holding a regular expression that
- *          matches any of the tags in the page's tag header, and X-Ban-Header naming that header, for
- *          a VCL that runs ban("obj.http." + req.http.X-Ban-Header + " ~ " + req.http.X-Ban-Tags)
+ *          matches any of the tags in the page's tag header, and X-Ban-Header naming that header, for a
+ *          VCL that runs ban("obj.http." + req.http.X-Ban-Header + " ~ " + req.http.X-Ban-Tags)
+ *          The expression holds no space, since Varnish ends a ban argument at the first one.
  *   none - tags are not sent
  * URLs: UrlMethod (PURGE) to the server with the URL's path and its Host. Prefixes: a ban request with
  * X-Ban-Url (a regular expression on the path) and X-Ban-Host. Everything: the tag "ez-all", which
@@ -99,13 +100,17 @@ class expProxyPurgeVarnishDriver extends expProxyPurgeDriver
         return array_keys( $hosts );
     }
 
-    /** A regular expression matching any of the tags as a whole word in a space- or comma-separated header. */
+    /**
+     * A regular expression matching any of the tags as a whole word in a space- or comma-separated header.
+     * It holds no space: Varnish ends a ban argument at the first space (quoting does not help), so a
+     * separator class of "[ ,]" made the BAN fail with "Regex compile error". "[[:space:],]" matches the same.
+     */
     public static function tagRegex( array $tags )
     {
         $quoted = array();
         foreach ( $tags as $tag )
             $quoted[] = preg_quote( $tag, '' );
-        return '(^|[ ,])(' . implode( '|', $quoted ) . ')([ ,]|$)';
+        return '(^|[[:space:],])(' . implode( '|', $quoted ) . ')([[:space:],]|$)';
     }
 
     public function check()

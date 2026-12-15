@@ -111,9 +111,33 @@ check( 'varnish second server without double slash', $r[3]['url'] === 'http://10
 $vb = new expProxyPurgeVarnishDriver( 'v', array( 'Type' => 'varnish', 'Servers' => array( 'http://127.0.0.1:6081' ), 'TagMode' => 'ban', 'UrlPurges' => 'disabled' ), 'Cache-Tag' );
 $r = $vb->requests( $batch );
 check( 'varnish ban regex and header name', count( $r ) === 1 && $r[0]['method'] === 'BAN'
-    && in_array( 'X-Ban-Tags: (^|[ ,])(l10|pl10|c57)([ ,]|$)', $r[0]['headers'], true ) && in_array( 'X-Ban-Header: Cache-Tag', $r[0]['headers'], true ) );
+    && in_array( 'X-Ban-Tags: (^|[[:space:],])(l10|pl10|c57)([[:space:],]|$)', $r[0]['headers'], true ) && in_array( 'X-Ban-Header: Cache-Tag', $r[0]['headers'], true ) );
 check( 'ban regex matches whole tags only', preg_match( '/' . expProxyPurgeVarnishDriver::tagRegex( array( 'l1' ) ) . '/', 'l10 pl1' ) === 0
     && preg_match( '/' . expProxyPurgeVarnishDriver::tagRegex( array( 'l1' ) ) . '/', 'l10 l1 pl1' ) === 1 );
+// Regression (1.0.1): Varnish ends a ban argument at the first space, so the ban expression must hold none
+$banOk = true;
+foreach ( $r as $req )
+{
+    foreach ( $req['headers'] as $h )
+    {
+        if ( preg_match( '/^X-Ban-(Tags|Url|Host): (.*)$/', $h, $m ) && preg_match( '/\s/', $m[2] ) )
+            $banOk = false;
+    }
+}
+check( 'varnish ban expression holds no space', $banOk );
+$re = '/' . expProxyPurgeVarnishDriver::tagRegex( array( 'l1', 'c5' ) ) . '/';
+check( 'ban regex matches tags separated by space, comma, comma-space or tab', preg_match( $re, 'l10 l1 pl1' ) === 1
+    && preg_match( $re, 'l10,l1,pl1' ) === 1 && preg_match( $re, 'l10, c5' ) === 1 && preg_match( $re, "x\tl1" ) === 1
+    && preg_match( $re, 'l1' ) === 1 && preg_match( $re, 'l10,pl1 c50' ) === 0 );
+$sp = new expProxyPurgeBatch();
+$sp->addTags( array( 'l2', 'c5' ) )->addPrefix( 'https://www.example.com/a-b/' );
+$vp = new expProxyPurgeVarnishDriver( 'v', array( 'Type' => 'varnish', 'Servers' => array( 'http://127.0.0.1:6081' ), 'TagMode' => 'ban' ), 'xkey' );
+$spaceless = 0;
+foreach ( $vp->requests( $sp ) as $req )
+    foreach ( $req['headers'] as $h )
+        if ( preg_match( '/^X-Ban-(Tags|Url|Host): (.*)$/', $h, $m ) )
+            $spaceless += preg_match( '/\s/', $m[2] ) ? -100 : 1;
+check( 'varnish tag and prefix bans hold no space in X-Ban-Tags, X-Ban-Url and X-Ban-Host', $spaceless === 3 );
 $all = new expProxyPurgeBatch();
 $all->setAll();
 $r = $v->requests( $all );

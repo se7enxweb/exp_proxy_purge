@@ -61,12 +61,23 @@ sub vcl_recv {
     }
     if (req.method == "BAN") {
         if (!client.ip ~ purgers) { return (synth(403, "Forbidden")); }
-        if (req.http.X-Ban-Tags && req.http.X-Ban-Header) {
-            ban("obj.http." + req.http.X-Ban-Header + " ~ " + req.http.X-Ban-Tags);
-        } else if (req.http.X-Ban-Url) {
-            ban("obj.http.x-url ~ " + req.http.X-Ban-Url + " && obj.http.x-host == " + req.http.X-Ban-Host);
+        # A ban argument ends at the first space: the expressions must hold none.
+        if (req.http.X-Ban-Tags ~ "\s" || req.http.X-Ban-Url ~ "\s" || req.http.X-Ban-Host ~ "\s") {
+            return (synth(400, "Space in a ban header"));
         }
-        return (synth(200, "Banned"));
+        if (req.http.X-Ban-Tags && req.http.X-Ban-Header ~ "^(?i)(xkey|Surrogate-Key|Cache-Tag)$") {
+            if (!std.ban("obj.http." + req.http.X-Ban-Header + " ~ " + req.http.X-Ban-Tags)) {
+                return (synth(400, std.ban_error()));
+            }
+            return (synth(200, "Banned tags"));
+        }
+        if (req.http.X-Ban-Url && req.http.X-Ban-Host) {
+            if (!std.ban("obj.http.x-url ~ " + req.http.X-Ban-Url + " && obj.http.x-host == " + req.http.X-Ban-Host)) {
+                return (synth(400, std.ban_error()));
+            }
+            return (synth(200, "Banned URLs"));
+        }
+        return (synth(400, "Nothing to ban"));
     }
 }
 
@@ -85,7 +96,15 @@ sub vcl_deliver {
 ```
 
 `TagMode=ban` needs no vmod: it sends one BAN with a regular expression that matches any of the tags as a whole
-word in the tag header.
+word in the tag header, separated by spaces or commas. The expression holds no space (the separators are written
+`[[:space:],]`), because Varnish ends a ban argument at the first space and quoting does not help; before 1.0.1 the
+driver sent `[ ,]` and Varnish 7.7 refused every tag ban with "Regex compile error".
+
+The VCL above is a short example. Exponential ships a complete, tested reference VCL for every mode of this driver
+(xkey, ban, URL purges and prefix bans, with an ACL and an optional token): `share/varnish/default.vcl` in the
+Exponential distribution (<https://github.com/se7enxweb/exponential/blob/main/share/varnish/default.vcl>). Start
+from that file. It also accepts the `[ ,]` patterns of 1.0.0 and rewrites them, so an older driver keeps working
+against it.
 
 ## nginx
 
