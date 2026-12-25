@@ -2,7 +2,7 @@
     "name": "se7enxweb/exp_proxy_purge",
     "description": "Exponential Proxy Purge: when content changes, purge the pages that show it from Varnish, LiteSpeed (LSCache), nginx, any HTTP purge API and Cloudflare, with the kernel's own purge tags, batched per request, queued to a cron part when large, with retries, a log, console commands and an admin status page.",
     "type": "exponential-extension",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "keywords": [
         "Exponential",
         "extension",
