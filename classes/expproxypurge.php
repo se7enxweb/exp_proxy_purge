@@ -54,17 +54,55 @@ class expProxyPurge
         return PHP_SAPI !== 'cli' || !empty( $_SERVER['REQUEST_METHOD'] );
     }
 
-    /** Absolute base URLs of the public site, without a trailing slash: the URLs of a change are built on them. */
+    /**
+     * The public sites URL purges are built for. The first is described by [GeneralSettings] SiteUrls[], PathPrefix,
+     * RootNodeID and Subtrees[]; each name of [GeneralSettings] Sites[] adds a [Site_<name>] group with the same four
+     * settings: another host of the same installation with its own PathPrefix, front page or part of the tree.
+     *
+     * @return array[] each array( 'name', 'urls' => string[], 'prefix', 'root' => int, 'subtrees' => int[] )
+     */
+    public static function sites()
+    {
+        $ini = self::ini();
+        $groups = array( 'GeneralSettings' => '' );
+        foreach ( (array)self::general( 'Sites', array() ) as $name )
+        {
+            $name = trim( (string)$name );
+            if ( $name !== '' && preg_match( '#^[A-Za-z0-9_.-]+$#', $name ) && $ini->hasGroup( 'Site_' . $name ) )
+                $groups['Site_' . $name] = $name;
+        }
+        $sites = array();
+        foreach ( $groups as $group => $name )
+        {
+            $get = function ( $key, $default ) use ( $ini, $group )
+            {
+                return $ini->hasVariable( $group, $key ) ? $ini->variable( $group, $key ) : $default;
+            };
+            $urls = array();
+            foreach ( (array)$get( 'SiteUrls', array() ) as $url )
+            {
+                $url = rtrim( trim( (string)$url ), '/' );
+                if ( $url !== '' && preg_match( '#^https?://[^\s/]+(/[^\s]*)?$#i', $url ) && !in_array( $url, $urls, true ) )
+                    $urls[] = $url;
+            }
+            if ( !$urls )
+                continue;
+            $sites[] = array( 'name' => $name,
+                              'urls' => $urls,
+                              'prefix' => trim( (string)$get( 'PathPrefix', '' ), '/' ),
+                              'root' => (int)$get( 'RootNodeID', 0 ),
+                              'subtrees' => array_values( array_filter( array_map( 'intval', (array)$get( 'Subtrees', array() ) ) ) ) );
+        }
+        return $sites;
+    }
+
+    /** Absolute base URLs of every public site, without a trailing slash: the URLs of a change are built on them. */
     public static function siteUrls()
     {
         $urls = array();
-        foreach ( (array)self::general( 'SiteUrls', array() ) as $url )
-        {
-            $url = rtrim( trim( (string)$url ), '/' );
-            if ( $url !== '' && preg_match( '#^https?://[^\s/]+(/[^\s]*)?$#i', $url ) )
-                $urls[] = $url;
-        }
-        return $urls;
+        foreach ( self::sites() as $site )
+            $urls = array_merge( $urls, $site['urls'] );
+        return array_values( array_unique( $urls ) );
     }
 
     /**
@@ -181,52 +219,76 @@ class expProxyPurge
     }
 
     /**
-     * The public URLs of nodes: each node's URL alias, without the siteaccess PathPrefix, on every base
-     * of SiteUrls[]; the node of the site's root is "/".
+     * The public URLs of nodes: for each site (sites()), each node's URL alias without the site's PathPrefix, on
+     * every base of its SiteUrls[]; the site's RootNodeID is "/". A site with Subtrees[] only gets the nodes inside
+     * one of them.
      *
      * @param int[] $nodeIDs
      * @return string[]
      */
     public static function urlsForNodes( array $nodeIDs )
     {
-        $sites = self::siteUrls();
+        $sites = self::sites();
         $nodeIDs = array_values( array_unique( array_filter( array_map( 'intval', $nodeIDs ) ) ) );
         $max = (int)self::general( 'MaxNodeUrls', 200 );
         if ( !$sites || !$nodeIDs )
             return array();
         if ( $max > 0 && count( $nodeIDs ) > $max )
             $nodeIDs = array_slice( $nodeIDs, 0, $max );
-        $prefix = trim( (string)self::general( 'PathPrefix', '' ), '/' );
-        $rootNode = (int)self::general( 'RootNodeID', 0 );
         $nodes = eZContentObjectTreeNode::fetch( $nodeIDs, false, true );
         if ( $nodes instanceof eZContentObjectTreeNode )
             $nodes = array( $nodes );
-        $paths = array();
+        // node ID => array( alias, path_string, other aliases ), read once for every site
+        $info = array();
         foreach ( is_array( $nodes ) ? $nodes : array() as $node )
         {
             if ( !$node instanceof eZContentObjectTreeNode )
                 continue;
-            $path = self::publicPath( (string)$node->attribute( 'url_alias' ), $prefix );
-            if ( $rootNode > 0 && (int)$node->attribute( 'node_id' ) === $rootNode )
-                $path = '/';
-            if ( $path !== null )
-                $paths[$path] = true;
-            // The URL the page had before this change (a renamed article gets a new alias; the proxy still holds
-            // the page under the old one), its translations and custom aliases: the newest HistoryUrlsPerNode.
-            foreach ( self::otherAliases( (int)$node->attribute( 'node_id' ) ) as $alias )
-            {
-                $other = self::publicPath( $alias, $prefix );
-                if ( $other !== null && $other !== '/' )
-                    $paths[$other] = true;
-            }
+            $id = (int)$node->attribute( 'node_id' );
+            $info[$id] = array( (string)$node->attribute( 'url_alias' ), (string)$node->attribute( 'path_string' ),
+                                // The URL the page had before this change (a renamed article gets a new alias; the
+                                // proxy still holds the page under the old one), its translations and custom aliases.
+                                self::otherAliases( $id ) );
         }
         $urls = array();
         foreach ( $sites as $site )
         {
-            foreach ( array_keys( $paths ) as $path )
-                $urls[] = $site . ( $path === '/' ? '/' : $path );
+            $paths = array();
+            foreach ( $info as $id => $data )
+            {
+                list( $alias, $pathString, $others ) = $data;
+                if ( $site['subtrees'] && !self::inSubtrees( $pathString, $site['subtrees'] ) )
+                    continue;
+                $path = self::publicPath( $alias, $site['prefix'] );
+                if ( $site['root'] > 0 && $id === $site['root'] )
+                    $path = '/';
+                if ( $path !== null )
+                    $paths[$path] = true;
+                foreach ( $others as $other )
+                {
+                    $other = self::publicPath( $other, $site['prefix'] );
+                    if ( $other !== null && $other !== '/' )
+                        $paths[$other] = true;
+                }
+            }
+            foreach ( $site['urls'] as $base )
+            {
+                foreach ( array_keys( $paths ) as $path )
+                    $urls[] = $base . ( $path === '/' ? '/' : $path );
+            }
         }
-        return $urls;
+        return array_values( array_unique( $urls ) );
+    }
+
+    /** Whether a node's path_string (/1/2/59/) passes through one of the given node IDs. */
+    public static function inSubtrees( $pathString, array $subtrees )
+    {
+        foreach ( $subtrees as $subtree )
+        {
+            if ( strpos( (string)$pathString, '/' . (int)$subtree . '/' ) !== false )
+                return true;
+        }
+        return false;
     }
 
     /**

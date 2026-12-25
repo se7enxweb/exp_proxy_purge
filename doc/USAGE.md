@@ -9,7 +9,8 @@
    - the tags the kernel's HTTP cache purges for the change (`ezpHttpCacheListener::purgeNodes()`): `l<node>`,
      `pl<node>`, `rl<node>` per node, `c<object>`, `r<object>` per object, and `dq`; or `ez-all` when
      `ChangePurges` (default: the kernel's `ContentChangePurges`) is `all`;
-   - the public URL of every node in the list (`url_alias` without `PathPrefix`, on each `SiteUrls[]` base), and
+   - the public URL of every node in the list (`url_alias` without `PathPrefix`, on each `SiteUrls[]` base, and the
+     same for every further site of `Sites[]`, see below), and
      its other aliases (`HistoryUrlsPerNode`): the URL it had before a rename or move, translations, custom aliases.
 3. Every batch of the request is merged (each tag and URL once) and sent when the request ends, through each driver
    of `Drivers[]`. A batch larger than `QueueThreshold`, a failed send (`QueueFailures`) and the `command` mode of
@@ -246,11 +247,59 @@ HTTP) and `check()`, and register it:
 Types[fastly]=myFastlyPurgeDriver
 ```
 
+## Several sites in one installation
+
+One installation often serves more than one public site: a main site and a blog or a forum on hosts of their own,
+each a siteaccess with another `PathPrefix` or front page. `[GeneralSettings]` describes the first site; each name in
+`Sites[]` adds a `[Site_<name>]` group with the same settings for another one:
+
+```ini
+[GeneralSettings]
+SiteUrls[]
+SiteUrls[]=https://www.example.com
+PathPrefix=
+RootNodeID=96357
+Sites[]
+Sites[]=planet
+Sites[]=blog
+
+# the blog overview siteaccess: the whole tree, its front page is the blogs folder
+[Site_planet]
+SiteUrls[]
+SiteUrls[]=https://planet.example.com
+PathPrefix=
+RootNodeID=66
+Subtrees[]
+Subtrees[]=66
+
+# one team blog: PathPrefix=Blogs/Team in its siteaccess
+[Site_blog]
+SiteUrls[]
+SiteUrls[]=https://blog.example.com
+PathPrefix=Blogs/Team
+Subtrees[]
+Subtrees[]=113930
+```
+
+- `SiteUrls[]`, `PathPrefix` and `RootNodeID` mean the same as in `[GeneralSettings]`: take them from the site's
+  siteaccess (`site.ini [SiteAccessSettings] PathPrefix`, and the node of `[SiteSettings] IndexPage` as
+  `RootNodeID`).
+- `Subtrees[]` (node IDs) limits a site to the nodes inside one of them: a change of a forum topic then purges
+  nothing on the blog host. Leave it empty for a site that serves the whole tree. `[GeneralSettings]` takes it too.
+- A change purges its URLs on every site it belongs to, each with that site's prefix: a blog post is
+  `/Blogs/Team/hello` on the main site and `/hello` on the blog host.
+- Only hosts that serve pages belong here. A host that only redirects (an alias sent to the canonical name by the
+  proxy or the web server) keeps no page in the cache and needs no purge.
+- "Everything" purges, tag purges and the drivers' host lists (`AllCommand`, Cloudflare prefixes, LiteSpeed) use
+  the hosts of every site.
+- `ext:exp_proxy_purge:status` lists each site with its prefix, front page and subtrees.
+
 ## Pitfalls
 
 - Purge tags only match pages that carry them: the kernel adds the tag header only when its HTTP cache is enabled
   and `TagHeader` is set. Use URL purges otherwise.
-- `SiteUrls[]` and `PathPrefix` must describe the public site, or URL purges name URLs nobody visits.
+- `SiteUrls[]`, `PathPrefix` and `RootNodeID` must describe each public site (`Sites[]` for more than one), or URL
+  purges name URLs nobody visits; a home page whose node is not `RootNodeID` is purged under its alias, never `/`.
 - A rename changes the URL alias when the URL pattern uses the title: the page is cached under the old URL. The
   old alias is purged too (`HistoryUrlsPerNode`); keep it above 0.
 - A proxy keyed on more than the URL (the encoding, a device class, a time bucket) needs a purge per key variant;

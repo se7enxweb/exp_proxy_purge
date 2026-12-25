@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.3
+
+- Added: several public sites in one installation. `[GeneralSettings] Sites[]` names `[Site_<name>]` groups, each with
+  its own `SiteUrls[]`, `PathPrefix` and `RootNodeID`: a change purges its URLs on every site with that site's prefix
+  and front page (a blog siteaccess with `PathPrefix=Blogs/Team` next to the main site). Until now one `PathPrefix`
+  was used for every host, so the pages of a second siteaccess with another prefix were never purged by URL.
+- Added: `Subtrees[]` (in `[GeneralSettings]` and every site group) limits a site to the nodes inside the given
+  subtrees, so a forum change purges nothing on the blog host.
+- Updated: `ext:exp_proxy_purge:status` lists every site with its prefix, front page and subtrees.
+
 ## 1.0.2
 
 - Fixed: removing a page or moving it to the trash now purges the page's own URL, its history aliases, translations and

@@ -24,6 +24,12 @@ $cli->output( 'Enabled:        ' . ( expProxyPurge::isEnabled() ? 'yes' : 'no' )
 $cli->output( 'Change purges:  ' . expProxyPurge::changePurges() );
 $cli->output( 'Tag header:     ' . ( expProxyPurge::tagHeader() !== '' ? expProxyPurge::tagHeader() : '(none)' ) );
 $cli->output( 'Site URLs:      ' . ( expProxyPurge::siteUrls() ? implode( ' ', expProxyPurge::siteUrls() ) : '(none)' ) );
+foreach ( expProxyPurge::sites() as $site )
+{
+    $cli->output( sprintf( '  site %-10s %s  prefix=%s root=%d subtrees=%s', $site['name'] !== '' ? $site['name'] : '(general)',
+        implode( ' ', $site['urls'] ), $site['prefix'] !== '' ? $site['prefix'] : '-', $site['root'],
+        $site['subtrees'] ? implode( ',', $site['subtrees'] ) : 'all' ) );
+}
 $cli->output( 'Queued:         ' . count( expProxyPurge::queueFiles() ) );
 foreach ( expProxyPurge::drivers() as $name => $driver )
 {
