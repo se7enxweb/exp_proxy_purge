@@ -35,6 +35,13 @@ PathPrefix=
 
 # The node shown at "/" (the root of the public site); 0 when the PathPrefix node is the root.
 RootNodeID=0
+# Only nodes inside these subtrees (node IDs) get URLs on SiteUrls[]; empty: every node.
+Subtrees[]
+# More public sites of this installation (other hosts with another PathPrefix, front page or part of the tree,
+# e.g. a blog siteaccess next to the main site): each the name of a [Site_<name>] group holding its own SiteUrls[],
+# PathPrefix, RootNodeID and Subtrees[] (meaning as above). A change purges its URLs on every site it belongs to.
+Sites[]
+#Sites[]=blog
 
 # Other URLs of each node purged too, newest first: the alias it had before a rename or move (the proxy
 # still holds the page under it), translations and custom aliases. 0 purges the current alias only.
@@ -62,6 +69,14 @@ StatusEntries=30
 # Failed sends in a row of one driver after which the log gets an ALERT line and the status page a warning. Publishing
 # never waits for a purge: failed purges are queued and retried by the cron part. 0: no alert.
 AlertAfterFailures=5
+
+#[Site_blog]
+#SiteUrls[]
+#SiteUrls[]=https://blog.example.com
+#PathPrefix=Blogs/Team
+#RootNodeID=0
+#Subtrees[]
+#Subtrees[]=113930
 
 [HttpSettings]
 # Seconds to connect and seconds for the whole request.

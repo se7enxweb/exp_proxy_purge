@@ -37,7 +37,7 @@ class eZContentObjectTreeNode
     public static $nodes = array();
     private $a;
     public function __construct( array $a ) { $this->a = $a; }
-    public function attribute( $n ) { return $this->a[$n]; }
+    public function attribute( $n ) { return isset( $this->a[$n] ) ? $this->a[$n] : null; }
     public static function fetch( $ids, $asObject = true, $unused = true )
     {
         $out = array();
@@ -374,6 +374,42 @@ eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['Enabled'] = 'disabled';
 expProxyPurge::onLocationRemove( 321, 654 );
 check( 'removal while disabled collects nothing', expProxyPurge::pending()->isEmpty() );
 eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['Enabled'] = 'enabled';
+expProxyPurge::reset();
+
+// ── Several sites of one installation: Sites[] and [Site_<name>] (own hosts, PathPrefix, front page, subtrees) ──
+expProxyPurge::reset();
+$g =& eZINI::$data['exp_proxy_purge.ini'];
+$g['GeneralSettings']['SiteUrls'] = array( 'https://www.example.com' );
+$g['GeneralSettings']['PathPrefix'] = '';
+$g['GeneralSettings']['RootNodeID'] = 96;
+$g['GeneralSettings']['HistoryUrlsPerNode'] = 0;
+$g['GeneralSettings']['Sites'] = array( 'planet', 'blog', 'missing', 'bad name' );
+$g['Site_planet'] = array( 'SiteUrls' => array( 'https://planet.example.com/' ), 'PathPrefix' => '', 'RootNodeID' => 66, 'Subtrees' => array( 66 ) );
+$g['Site_blog'] = array( 'SiteUrls' => array( 'https://blog.example.com', 'https://blog.example.com' ), 'PathPrefix' => 'Blogs/7x', 'RootNodeID' => 0, 'Subtrees' => array( 113 ) );
+$g['Site_bad name'] = array( 'SiteUrls' => array( 'https://bad.example.com' ) );
+eZContentObjectTreeNode::$nodes[96] = array( 'node_id' => 96, 'url_alias' => 'home', 'path_string' => '/1/2/96/' );
+eZContentObjectTreeNode::$nodes[66] = array( 'node_id' => 66, 'url_alias' => 'Blogs', 'path_string' => '/1/2/66/' );
+eZContentObjectTreeNode::$nodes[113] = array( 'node_id' => 113, 'url_alias' => 'Blogs/7x', 'path_string' => '/1/2/66/113/' );
+eZContentObjectTreeNode::$nodes[114] = array( 'node_id' => 114, 'url_alias' => 'Blogs/7x/Hello-World', 'path_string' => '/1/2/66/113/114/' );
+eZContentObjectTreeNode::$nodes[63] = array( 'node_id' => 63, 'url_alias' => 'Forums', 'path_string' => '/1/2/63/' );
+eZContentObjectTreeNode::$nodes[70] = array( 'node_id' => 70, 'url_alias' => 'Forums/General/A-topic', 'path_string' => '/1/2/63/69/70/' );
+$s = expProxyPurge::sites();
+check( 'sites: the general site first, then each named group that exists and has URLs', count( $s ) === 3
+    && $s[0]['name'] === '' && $s[1]['name'] === 'planet' && $s[2]['name'] === 'blog' && $s[2]['urls'] === array( 'https://blog.example.com' )
+    && $s[2]['prefix'] === 'Blogs/7x' && $s[1]['subtrees'] === array( 66 ) );
+check( 'site urls: every site, each base once', expProxyPurge::siteUrls() === array( 'https://www.example.com', 'https://planet.example.com', 'https://blog.example.com' ) );
+check( 'general site: RootNodeID is "/"', expProxyPurge::urlsForNodes( array( 96 ) ) === array( 'https://www.example.com/' ) );
+check( 'a node outside the extra sites\' subtrees: general site only', expProxyPurge::urlsForNodes( array( 70, 63 ) )
+    === array( 'https://www.example.com/Forums/General/A-topic', 'https://www.example.com/Forums' ) );
+check( 'a blog post: every site with its own prefix', expProxyPurge::urlsForNodes( array( 114, 113, 66 ) ) === array(
+    'https://www.example.com/Blogs/7x/Hello-World', 'https://www.example.com/Blogs/7x', 'https://www.example.com/Blogs',
+    'https://planet.example.com/Blogs/7x/Hello-World', 'https://planet.example.com/Blogs/7x', 'https://planet.example.com/',
+    'https://blog.example.com/Hello-World', 'https://blog.example.com/' ) );
+check( 'in subtrees matches whole IDs only', expProxyPurge::inSubtrees( '/1/2/66/', array( 66 ) ) && !expProxyPurge::inSubtrees( '/1/2/666/', array( 66 ) ) );
+unset( $g['GeneralSettings']['Sites'], $g['GeneralSettings']['RootNodeID'], $g['GeneralSettings']['HistoryUrlsPerNode'], $g['Site_planet'], $g['Site_blog'], $g['Site_bad name'] );
+$g['GeneralSettings']['PathPrefix'] = 'home';
+unset( $g );
+check( 'without Sites[] the single site is unchanged', expProxyPurge::siteUrls() === array( 'https://www.example.com' ) && count( expProxyPurge::sites() ) === 1 );
 expProxyPurge::reset();
 
 // ── A token file the web user cannot read, in queue mode: information, not a warning ──
