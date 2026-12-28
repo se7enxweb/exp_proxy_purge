@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.4
 
 - Added: purges for an Exponential Platform that shows the layouts made in Exponential from the same database. With
   `[PlatformSettings] LayoutTags=enabled` a published, unpublished or deleted layout, and a changed layout rule, purge
