@@ -64,6 +64,7 @@ require $root . '/classes/expproxypurgebatch.php';
 require $root . '/classes/expproxypurgehttp.php';
 require $root . '/classes/expproxypurgedriver.php';
 require $root . '/classes/expproxypurge.php';
+require $root . '/classes/expproxypurgeplatform.php';
 require $root . '/classes/expproxypurgelitespeed.php';
 foreach ( glob( $root . '/classes/drivers/*.php' ) as $file )
     require $file;
@@ -440,6 +441,54 @@ expProxyPurgeDriver::$readable = 'is_readable';
 eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['QueueThreshold'] = 50;
 check( 'readable token file: no note, no problem', !$cf->check() && !$cf->notes() );
 @unlink( $qTok );
+
+// ── Layouts of an Exponential Platform ──
+expProxyPurge::reset();
+$uuid = '0123abcd-4567-89ab-cdef-0123456789ab';
+check( 'platform: a layout identifier that is a uuid', expProxyPurgePlatform::layoutUuid( '0123ABCD456789abcdef0123456789ab' ) === $uuid
+    && expProxyPurgePlatform::layoutUuid( strtoupper( $uuid ) ) === $uuid );
+// the values of UuidFactory::createForLayout() of se7enxweb/layouts-core
+check( 'platform: any other identifier gets the uuid the Platform makes', expProxyPurgePlatform::layoutUuid( 'home_page' ) === '20ae7d86-6e89-5c89-96ab-530e2249cb4e'
+    && expProxyPurgePlatform::layoutUuid( 'Header / Fußzeile' ) === '403092e4-d95d-50f4-8038-2cb8355c831f' );
+check( 'platform: tags are valid in a batch, with a repository number too', expProxyPurgeBatch::isValidTag( 'ngl-layout-' . $uuid ) && expProxyPurgeBatch::isValidTag( '1ngl-origin-layout-' . $uuid )
+    && expProxyPurgeBatch::isValidTag( 'ngl-rules' ) && !expProxyPurgeBatch::isValidTag( 'ngl-layout-' . $uuid . "\n" ) && !expProxyPurgeBatch::isValidTag( 'ngl-layout-' . $uuid . '1' )
+    && !expProxyPurgeBatch::isValidTag( "l2\n" ) );
+expProxyPurgePlatform::onLayoutChange( 'published', $uuid, false, array() );
+expProxyPurgePlatform::onRuleChange( 3 );
+check( 'platform: nothing is purged by default', expProxyPurge::pending()->isEmpty() );
+eZINI::$data['exp_proxy_purge.ini']['PlatformSettings'] = array( 'LayoutTags' => 'enabled', 'TagPrefix' => '' );
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['Enabled'] = 'disabled';
+expProxyPurgePlatform::onRuleChange( 3 );
+check( 'platform: nothing while the extension is disabled', expProxyPurge::pending()->isEmpty() );
+eZINI::$data['exp_proxy_purge.ini']['GeneralSettings']['Enabled'] = 'enabled';
+expProxyPurgePlatform::onLayoutChange( 'published', $uuid, true, array( 'home_page' ) );
+expProxyPurgePlatform::onLayoutChange( 'published', $uuid, true, array( 'home_page' ) );
+$home = 'ngl-layout-' . expProxyPurgePlatform::layoutUuid( 'home_page' );
+check( 'platform: a shared layout and the layouts linking to it, once', expProxyPurge::pending()->tags() === array( 'ngl-layout-' . $uuid, 'ngl-origin-layout-' . $uuid, $home )
+    && !expProxyPurge::pending()->isAll() );
+expProxyPurgePlatform::onRuleChange( 3 );
+check( 'platform: a rule change purges the pages the rules decide about', in_array( 'ngl-rules', expProxyPurge::pending()->tags(), true ) );
+check( 'platform: a deleted shared layout purges every page with a layout, any other does not',
+    in_array( 'ngl-all', expProxyPurgePlatform::tagsForLayout( 'deleted', $uuid, true, array() ), true )
+    && !in_array( 'ngl-all', expProxyPurgePlatform::tagsForLayout( 'deleted', $uuid, false, array() ), true ) );
+expProxyPurge::reset();
+eZINI::$data['exp_proxy_purge.ini']['PlatformSettings']['TagPrefix'] = '1';
+expProxyPurgePlatform::onRuleChange( 3 );
+check( 'platform: the number of the repository', expProxyPurge::pending()->tags() === array( '1ngl-rules' ) );
+expProxyPurge::reset();
+unset( eZINI::$data['exp_proxy_purge.ini']['PlatformSettings'] );
+$pb = ( new expProxyPurgeBatch() )->addTags( array( 'ngl-rules', 'l2' ) )->addUrl( 'https://www.example.com/x' );
+$vp = new expProxyPurgeVarnishDriver( 'platform', array( 'Type' => 'varnish', 'Servers' => array( 'http://127.0.0.1' ), 'TagMethod' => 'PURGE',
+    'TagRequestHeader' => 'X-Cache-Tags', 'TagSeparator' => 'comma', 'TagHost' => 'platform.example.com', 'UrlPurges' => 'disabled' ), 'xkey' );
+$r = $vp->requests( $pb );
+check( 'platform: the request its Symfony reverse proxy takes', count( $r ) === 1 && $r[0]['method'] === 'PURGE' && $r[0]['url'] === 'http://127.0.0.1/'
+    && $r[0]['headers'] === array( 'Host: platform.example.com', 'X-Cache-Tags: ngl-rules,l2' ) && !$vp->check() );
+$vp = new expProxyPurgeVarnishDriver( 'platform', array( 'Type' => 'varnish', 'Servers' => array( 'http://127.0.0.1:6081' ), 'TagMethod' => 'PURGEKEYS',
+    'TagRequestHeader' => 'xkey-purge', 'UrlPurges' => 'disabled' ), 'xkey' );
+$r = $vp->requests( $pb );
+check( 'platform: the request its Varnish configuration takes', count( $r ) === 1 && $r[0]['method'] === 'PURGEKEYS' && $r[0]['headers'] === array( 'xkey-purge: ngl-rules l2' ) );
+$vp = new expProxyPurgeVarnishDriver( 'platform', array( 'Type' => 'varnish', 'Servers' => array( 'http://127.0.0.1' ), 'TagSeparator' => ';', 'TagHost' => 'a b' ), 'xkey' );
+check( 'platform: wrong TagSeparator and TagHost are reported', count( $vp->check() ) === 2 );
 
 // clean up
 foreach ( array_merge( glob( $tmp . '/exp_proxy_purge/queue/*' ), array( $secret ) ) as $file )

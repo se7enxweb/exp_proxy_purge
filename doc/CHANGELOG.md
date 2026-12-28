@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Added: purges for an Exponential Platform that shows the layouts made in Exponential from the same database. With
+  `[PlatformSettings] LayoutTags=enabled` a published, unpublished or deleted layout, and a changed layout rule, purge
+  the Platform's pages by the tags the Platform gives them (`ngl-layout-<uuid>`, `ngl-origin-layout-<uuid>`,
+  `ngl-rules`). Disabled by default: nothing changes for a site without a Platform. See `doc/USAGE.md`.
+- Added: `TagSeparator` (`space` or `comma`) and `TagHost` of the Varnish driver, for the Symfony reverse proxy of a
+  Platform and for a proxy that serves several sites on one address.
+
 ## 1.0.3
 
 - Added: several public sites in one installation. `[GeneralSettings] Sites[]` names `[Site_<name>]` groups, each with

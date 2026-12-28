@@ -400,7 +400,7 @@ class expProxyPurge
 
     /**
      * For scripts (eZScript, cron parts, console commands), where site.ini [Event] listeners are not
-     * attached: attach the two listeners so a publish made by the script purges too.
+     * attached: attach the listeners so a publish made by the script purges too.
      */
     public static function registerListeners()
     {
@@ -410,6 +410,8 @@ class expProxyPurge
         $events->attach( 'content/cache', 'expProxyPurge::onContentCache' );
         $events->attach( 'content/cache/all', 'expProxyPurge::onCacheAll' );
         $events->attach( 'content/location/remove', 'expProxyPurge::onLocationRemove' );
+        $events->attach( 'explayouts/layout/change', 'expProxyPurgePlatform::onLayoutChange' );
+        $events->attach( 'explayouts/rule/change', 'expProxyPurgePlatform::onRuleChange' );
         self::$listenersAttached = true;
     }
 

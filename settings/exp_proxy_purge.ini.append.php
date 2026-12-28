@@ -70,6 +70,19 @@ StatusEntries=30
 # never waits for a purge: failed purges are queued and retried by the cron part. 0: no alert.
 AlertAfterFailures=5
 
+# An Exponential Platform (4.6 or later) next to this installation that shows the layouts made here, read from the same
+# database (netgen_layouts: storage: auto or exponential in its configuration).
+[PlatformSettings]
+# enabled: a published, unpublished or deleted layout purges the Platform's pages with it (tags ngl-layout-<uuid> and
+# ngl-origin-layout-<uuid>; a shared layout also the pages of every layout that shows its zones), and a changed layout
+# rule every page of the Platform that gets its layout from the rules (tag ngl-rules), as any of them may get another
+# one. The tags go to every driver of [GeneralSettings] Drivers[]: add one for the cache in front of the Platform, see
+# the [Driver_platform] examples. disabled (default): layout changes purge nothing; right without such a Platform.
+LayoutTags=disabled
+# The number the Platform puts in front of its tags: empty for its first repository (ibexa: repositories:), 1 for the
+# second, 2 for the third ...
+TagPrefix=
+
 #[Site_blog]
 #SiteUrls[]
 #SiteUrls[]=https://blog.example.com
@@ -111,12 +124,41 @@ Types[litespeed]=expProxyPurgeLitespeedDriver
 #TagsPerRequest=50
 #BanMethod=BAN
 #BanHeader=X-Ban-Tags
+## space (xkey) or comma (the Symfony reverse proxy of a Platform) between the tags of a request
+#TagSeparator=space
+## The Host of the tag requests, for a server that answers for several sites. Empty: the host of Servers[]
+#TagHost=
 ## PURGE each changed URL too (enabled) or tags only (disabled)
 #UrlPurges=enabled
 #UrlMethod=PURGE
 ## An auth header the VCL checks; its value is read from a file of mode 0600
 #AuthHeaderName=X-Purge-Token
 #AuthHeaderValueFile=/etc/exponential/varnish-purge.token
+
+## The Varnish in front of an Exponential Platform, with the VCL the Platform ships (PURGEKEYS, xkey). xkey-purge
+## removes the pages at once; xkey-softpurge lets Varnish answer once more with the old page while it fetches the new.
+#[Driver_platform]
+#Type=varnish
+#Servers[]
+#Servers[]=http://127.0.0.1:6081
+#TagMethod=PURGEKEYS
+#TagRequestHeader=xkey-purge
+#UrlPurges=disabled
+## The Platform's http_cache: varnish_invalidate_token, in a file of mode 0600; not needed when the VCL's ACL has this host
+#AuthHeaderName=X-Invalidate-Token
+#AuthHeaderValueFile=/etc/exponential/platform-purge.token
+
+## A Platform without Varnish: its own Symfony reverse proxy (http_cache: purge_type: local). It takes purges from
+## 127.0.0.1 and ::1 only, so Servers[] is the web server on this machine and TagHost the Platform's host name.
+#[Driver_platform]
+#Type=varnish
+#Servers[]
+#Servers[]=http://127.0.0.1
+#TagHost=platform.example.com
+#TagMethod=PURGE
+#TagRequestHeader=X-Cache-Tags
+#TagSeparator=comma
+#UrlPurges=disabled
 
 #[Driver_nginx]
 #Type=nginx
