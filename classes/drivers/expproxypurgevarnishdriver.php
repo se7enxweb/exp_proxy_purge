@@ -16,6 +16,8 @@
  *          VCL that runs ban("obj.http." + req.http.X-Ban-Header + " ~ " + req.http.X-Ban-Tags)
  *          The expression holds no space, since Varnish ends a ban argument at the first one.
  *   none - tags are not sent
+ * TagSeparator=comma separates the tags with commas instead (the Symfony reverse proxy of an Exponential Platform), and
+ * TagHost sends the tag requests with that Host, for a proxy that serves several sites on one address.
  * URLs: UrlMethod (PURGE) to the server with the URL's path and its Host. Prefixes: a ban request with
  * X-Ban-Url (a regular expression on the path) and X-Ban-Host. Everything: the tag "ez-all", which
  * every page of the kernel's HTTP cache carries; with TagMode=none a ban of the path "^/" per host.
@@ -32,6 +34,10 @@ class expProxyPurgeVarnishDriver extends expProxyPurgeDriver
         if ( $batch->isAll() && $mode !== 'none' )
             $tags = array( 'ez-all' );
 
+        $separator = strtolower( $this->setting( 'TagSeparator', 'space' ) ) === 'comma' ? ',' : ' ';
+        $tagHost = trim( (string)$this->setting( 'TagHost' ) );
+        $tagBase = $tagHost !== '' ? array_merge( $base, array( 'Host: ' . $tagHost ) ) : $base;
+
         $requests = array();
         foreach ( $servers as $server )
         {
@@ -41,7 +47,7 @@ class expProxyPurgeVarnishDriver extends expProxyPurgeDriver
                 foreach ( self::chunks( $tags, $this->setting( 'TagsPerRequest', 50 ) ) as $chunk )
                 {
                     $requests[] = array( 'method' => $this->setting( 'TagMethod', 'PURGE' ), 'url' => $server . '/',
-                        'headers' => array_merge( $base, array( $this->setting( 'TagRequestHeader', 'xkey-purge' ) . ': ' . implode( ' ', $chunk ) ) ),
+                        'headers' => array_merge( $tagBase, array( $this->setting( 'TagRequestHeader', 'xkey-purge' ) . ': ' . implode( $separator, $chunk ) ) ),
                         'body' => null, 'label' => 'tags ' . implode( ' ', $chunk ) );
                 }
             }
@@ -50,7 +56,7 @@ class expProxyPurgeVarnishDriver extends expProxyPurgeDriver
                 foreach ( self::chunks( $tags, $this->setting( 'TagsPerRequest', 50 ) ) as $chunk )
                 {
                     $requests[] = array( 'method' => $this->setting( 'BanMethod', 'BAN' ), 'url' => $server . '/',
-                        'headers' => array_merge( $base, array(
+                        'headers' => array_merge( $tagBase, array(
                             $this->setting( 'BanHeader', 'X-Ban-Tags' ) . ': ' . self::tagRegex( $chunk ),
                             'X-Ban-Header: ' . ( $this->tagHeader !== '' ? $this->tagHeader : 'xkey' ) ) ),
                         'body' => null, 'label' => 'ban tags ' . implode( ' ', $chunk ) );
@@ -125,8 +131,12 @@ class expProxyPurgeVarnishDriver extends expProxyPurgeDriver
         }
         if ( !in_array( strtolower( $this->setting( 'TagMode', 'xkey' ) ), array( 'xkey', 'ban', 'none' ), true ) )
             $problems[] = 'TagMode must be xkey, ban or none';
-        if ( strtolower( $this->setting( 'TagMode', 'xkey' ) ) !== 'none' && $this->tagHeader === '' )
+        if ( strtolower( $this->setting( 'TagMode', 'xkey' ) ) !== 'none' && $this->tagHeader === '' && !expProxyPurgePlatform::isEnabled() )
             $problems[] = 'Tag purges need the pages to carry their tags: set httpcache.ini [HttpCacheSettings] TagHeader (xkey for the xkey vmod), or TagMode=none';
+        if ( !in_array( strtolower( $this->setting( 'TagSeparator', 'space' ) ), array( 'space', 'comma' ), true ) )
+            $problems[] = 'TagSeparator must be space or comma';
+        if ( trim( (string)$this->setting( 'TagHost' ) ) !== '' && !preg_match( '#^[A-Za-z0-9.-]+(:\d+)?$#', trim( (string)$this->setting( 'TagHost' ) ) ) )
+            $problems[] = 'TagHost must be a host name, e.g. platform.example.com';
         $this->notes = array();
         if ( trim( (string)$this->setting( 'AuthHeaderName' ) ) !== '' )
             $this->secretCheck( 'AuthHeaderValueFile', $problems );

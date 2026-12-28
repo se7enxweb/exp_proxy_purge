@@ -107,6 +107,64 @@ Exponential distribution (<https://github.com/se7enxweb/exponential/blob/main/sh
 from that file. It also accepts the `[ ,]` patterns of 1.0.0 and rewrites them, so an older driver keeps working
 against it.
 
+## The layouts of an Exponential Platform
+
+An Exponential Platform 4.6 can show the layouts made in Exponential by reading them from the same database. Its own
+cache cannot know when one changes, so it keeps such pages for a minute only (`netgen_layouts: http_cache:
+exponential_max_age: 60`). With this extension the change purges them at once, and the Platform's limit can be raised
+or turned off (`null`).
+
+```ini
+# settings/override/exp_proxy_purge.ini.append.php
+[GeneralSettings]
+Enabled=enabled
+Drivers[]=platform
+
+[PlatformSettings]
+LayoutTags=enabled
+
+[Driver_platform]
+Type=varnish
+Servers[]
+Servers[]=http://127.0.0.1:6081
+TagMethod=PURGEKEYS
+TagRequestHeader=xkey-purge
+UrlPurges=disabled
+AuthHeaderName=X-Invalidate-Token
+AuthHeaderValueFile=/etc/exponential/platform-purge.token
+```
+
+This is the format of the VCL the Platform ships. A Platform without Varnish answers from its own Symfony reverse
+proxy, which takes purges from the same machine only:
+
+```ini
+[Driver_platform]
+Type=varnish
+Servers[]
+Servers[]=http://127.0.0.1
+TagHost=platform.example.com
+TagMethod=PURGE
+TagRequestHeader=X-Cache-Tags
+TagSeparator=comma
+UrlPurges=disabled
+```
+
+| Change in Exponential Layouts | Tags |
+|---|---|
+| A layout is published, unpublished or deleted, or edited in place | `ngl-layout-<uuid>` (pages) and `ngl-origin-layout-<uuid>` (blocks loaded on their own) |
+| The same for a shared layout | also `ngl-layout-<uuid>` of every layout that shows one of its zones |
+| A shared layout is deleted | also `ngl-all`: its links are gone by then, so every page with a layout |
+| An enabled rule is added, changed, moved, enabled, disabled or deleted | `ngl-rules`: every page that gets its layout from the rules |
+
+- The uuid is the one the Platform gives the layout, made from its identifier. Draft changes purge nothing.
+- `ngl-rules` needs a `se7enxweb/layouts-core` 1.4 that adds the tag to its pages.
+- Needs an `explayouts` that sends the events `explayouts/layout/change` and `explayouts/rule/change`; with an older one
+  nothing happens.
+- A Platform whose content is not in its first repository puts a number in front of every tag: `TagPrefix`.
+- Every driver gets every purge, so the Platform's driver also gets the tags of content changes. The Platform uses the
+  same content tags (`l<node>`, `c<object>`), so this renews its content pages too; with `ChangePurges=all` every
+  publish empties the Platform's cache. Set `ChangePurges=tags` to avoid it.
+
 ## nginx
 
 nginx keys its cache by URL, so this driver purges the changed URLs (tags are ignored).

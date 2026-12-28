@@ -21,10 +21,16 @@ class expProxyPurgeBatch
     /** @var bool */
     private $all = false;
 
-    /** A tag as the kernel writes them: lower-case letters and dashes, then digits (l59975, pl2, ez-all). */
+    /**
+     * A tag as the kernel writes them: lower-case letters and dashes, then digits (l59975, pl2, ez-all); or a layout
+     * tag of an Exponential Platform (expProxyPurgePlatform): ngl-rules, ngl-layout-<uuid>, with the number of the
+     * repository in front when it is not the first one.
+     */
     public static function isValidTag( $tag )
     {
-        return is_string( $tag ) && preg_match( '/^[a-z][a-z-]*\d*$/', $tag ) === 1 && strlen( $tag ) <= 64;
+        return is_string( $tag ) && strlen( $tag ) <= 80
+            && ( preg_match( '/^[a-z][a-z-]*\d*$/D', $tag ) === 1 && strlen( $tag ) <= 64
+                 || preg_match( '/^\d{0,4}ngl-(all|rules|(layout|origin-layout|block)-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/D', $tag ) === 1 );
     }
 
     /** An absolute http(s) URL without blanks or control characters. */
