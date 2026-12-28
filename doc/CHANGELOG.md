@@ -8,6 +8,7 @@
   `ngl-rules`). Disabled by default: nothing changes for a site without a Platform. See `doc/USAGE.md`.
 - Added: `TagSeparator` (`space` or `comma`) and `TagHost` of the Varnish driver, for the Symfony reverse proxy of a
   Platform and for a proxy that serves several sites on one address.
+- Added: a CI workflow that checks the syntax and runs `tests/run.php` on PHP 7.4, 8.0 and 8.5 for every pull request.
 
 ## 1.0.3
 
