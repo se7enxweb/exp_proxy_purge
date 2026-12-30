@@ -88,3 +88,7 @@ URL purges. Run the commands with `php extension/exp_proxy_purge/bin/php/<name>.
 ## License
 
 GNU General Public License v2.0 or (at your option) any later version. See [LICENSE](LICENSE).
+
+## Copyright
+
+Copyright (C) 1998 - 2026 Exponential Foundation and 7x; All rights reserved.
